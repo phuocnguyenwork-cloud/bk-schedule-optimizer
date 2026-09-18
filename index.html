@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
   <div class="app">
@@ -25,9 +25,10 @@
         <div class="header__stats" id="headerStats">
           <!-- Filled by JS -->
         </div>
-        <div class="session-badge" id="sessionBadge" style="display:none">
-          <!-- Filled by JS when saved state exists -->
-        </div>
+        <button class="btn-theme-toggle" id="btnThemeToggle" title="Chuyển dark/light mode" aria-label="Toggle theme">
+          <span class="icon-dark">🌙</span>
+          <span class="icon-light">☀️</span>
+        </button>
       </div>
     </header>
 
@@ -83,6 +84,9 @@ A01_A01	40/40	V	A01	..."
             <h2 class="card__title">Danh sách môn học đã thêm</h2>
             <p class="card__desc">Thêm từng môn một. Mỗi môn sẽ hiện bên dưới với các nhóm lớp.</p>
           </div>
+          <button class="btn btn--small btn--danger" id="btnClearAllCourses" style="margin-left: auto;" title="Xóa tất cả môn học đã thêm">
+            <span class="btn__icon">🗑️</span> Xóa tất cả môn
+          </button>
         </div>
         <div class="courses-list" id="coursesList">
           <!-- Rendered by JS -->
@@ -143,8 +147,8 @@ A01_A01	40/40	V	A01	..."
     </footer>
   </div>
 
-  <script src="src/parser.js?v=10"></script>
-  <script src="src/optimizer_model.js?v=10"></script>
-  <script src="src/app.js?v=10"></script>
+  <script src="src/parser.js?v=12"></script>
+  <script src="src/optimizer_model.js?v=12"></script>
+  <script src="src/app.js?v=12"></script>
 </body>
 </html>

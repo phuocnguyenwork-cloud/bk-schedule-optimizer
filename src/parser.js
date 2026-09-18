@@ -600,8 +600,7 @@ if (typeof module !== 'undefined' && module.exports) {
     checkGroupConflict,
     formatSchedule,
     formatWeekRanges,
-    printParseSummary,
-    course
+    printParseSummary
   };
 }
 

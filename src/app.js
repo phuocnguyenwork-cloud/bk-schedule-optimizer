@@ -4,6 +4,47 @@
  */
 
 // ──────────────────────────────────────────────
+// Theme Manager (Dark / Light)
+// ──────────────────────────────────────────────
+
+const ThemeManager = (() => {
+  const KEY = 'BK_THEME';
+  const ROOT = document.documentElement;
+
+  /** Áp dụng theme lên <html> element */
+  function apply(theme) {
+    if (theme === 'dark') {
+      ROOT.setAttribute('data-theme', 'dark');
+    } else {
+      ROOT.removeAttribute('data-theme');
+    }
+  }
+
+  /** Lấy theme hiện tại */
+  function current() {
+    return ROOT.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+
+  /** Khởi tạo từ localStorage */
+  function init() {
+    const saved = localStorage.getItem(KEY) || 'light';
+    apply(saved);
+  }
+
+  /** Toggle giữa dark và light, lưu preference */
+  function toggle() {
+    const next = current() === 'dark' ? 'light' : 'dark';
+    apply(next);
+    localStorage.setItem(KEY, next);
+  }
+
+  return { init, toggle, current };
+})();
+
+// Khởi tạo theme ngay lập tức (trước khi render DOM) để tránh flash
+ThemeManager.init();
+
+// ──────────────────────────────────────────────
 // State
 // ──────────────────────────────────────────────
 
@@ -107,6 +148,7 @@ const $warnings = document.getElementById('warnings');
 const $warningsList = document.getElementById('warningsList');
 const $coursesSection = document.getElementById('coursesSection');
 const $coursesList = document.getElementById('coursesList');
+const $btnClearAllCourses = document.getElementById('btnClearAllCourses');
 const $resultSection = document.getElementById('resultSection');
 const $resultTitle = document.getElementById('resultTitle');
 const $resultDesc = document.getElementById('resultDesc');
@@ -121,6 +163,7 @@ const $filterTN = document.getElementById('filterTN');
 
 const $optimizeSection = document.getElementById('optimizeSection');
 const $btnOptimize = document.getElementById('btnOptimize');
+const $btnThemeToggle = document.getElementById('btnThemeToggle');
 
 // ──────────────────────────────────────────────
 // Sample Data
@@ -166,12 +209,56 @@ $btnCollapseResult.addEventListener('click', () => {
   renderCoursesList(); // update active state
 });
 
+if ($btnThemeToggle) {
+  $btnThemeToggle.addEventListener('click', () => ThemeManager.toggle());
+}
+
+if ($btnClearAllCourses) {
+  $btnClearAllCourses.addEventListener('click', clearAllCourses);
+}
+
 [$filterA, $filterCC, $filterL, $filterTN].forEach(el => {
   if (el) {
     el.addEventListener('change', () => {
       if (activeCourseIndex !== null) {
         renderCourseDetail(activeCourseIndex);
       }
+    });
+  }
+});
+
+// Các cặp tiêu chí đối kháng nhau (loại trừ lẫn nhau, chỉ chọn tối đa 1 trong mỗi cặp)
+const CONFLICTING_CRITERIA_PAIRS = [
+  ['critFewestDays', 'critMostDays'],
+  ['critEarlyWeek', 'critLateWeek'],
+  ['critMorning', 'critAfternoon'],
+];
+
+CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
+  const elA = document.getElementById(idA);
+  const elB = document.getElementById(idB);
+  if (elA && elB) {
+    elA.addEventListener('change', () => {
+      if (elA.checked) {
+        elB.checked = false;
+      }
+      StateManager.save();
+    });
+    elB.addEventListener('change', () => {
+      if (elB.checked) {
+        elA.checked = false;
+      }
+      StateManager.save();
+    });
+  }
+});
+
+// Tự động lưu khi thay đổi các tiêu chí độc lập
+['critClose', 'critFar'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener('change', () => {
+      StateManager.save();
     });
   }
 });
@@ -277,7 +364,6 @@ function handleParse() {
 
     // Lưu trạng thái sau khi thêm môn
     StateManager.save();
-    updateSessionBadge();
   }
 }
 
@@ -479,7 +565,6 @@ function removeCourse(idx) {
 
   // Cập nhật trạng thái đã lưu sau khi xóa môn
   StateManager.save();
-  updateSessionBadge();
 }
 
 function toggleGroup(id) {
@@ -548,6 +633,15 @@ function handleOptimize() {
     return;
   }
 
+  // Đảm bảo không kích hoạt đồng thời các tiêu chí đối kháng
+  CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
+    if (activeCriteria[idA] && activeCriteria[idB]) {
+      delete activeCriteria[idB];
+      const elB = document.getElementById(idB);
+      if (elB) elB.checked = false;
+    }
+  });
+
   // Disable nút trong lúc chạy
   $btnOptimize.disabled = true;
   $btnOptimize.innerHTML = '<span class="btn__icon">⏳</span> Đang tối ưu...';
@@ -601,7 +695,6 @@ function handleOptimize() {
 
       // Lưu kết quả tối ưu vào localStorage
       StateManager.save(result.results);
-      updateSessionBadge();
 
     } catch (err) {
       console.error('Solver error:', err);
@@ -869,45 +962,15 @@ function renderTimetableGrid(groups) {
 }
 
 // ──────────────────────────────────────────────
-// Session Badge & Clear Session
+// Clear All Courses
 // ──────────────────────────────────────────────
 
 /**
- * Cập nhật badge hiển thị thời gian còn lại của session hiện tại.
- * Badge được render vào phần tử #sessionBadge (nếu tồn tại trong HTML).
+ * Xoá toàn bộ môn học đã thêm và kết quả tối ưu.
  */
-function updateSessionBadge() {
-  const $badge = document.getElementById('sessionBadge');
-  if (!$badge) return;
-
-  const raw = localStorage.getItem('BK_SCHEDULE_STATE');
-  if (!raw) {
-    $badge.style.display = 'none';
-    return;
-  }
-  try {
-    const data = JSON.parse(raw);
-    const remaining = StateManager.remainingTime(data.timestamp);
-    if (!remaining) {
-      $badge.style.display = 'none';
-      return;
-    }
-    const courseCount = (data.courses || []).length;
-    $badge.style.display = 'flex';
-    $badge.innerHTML = `
-      <span class="session-badge__info">💾 ${courseCount} môn • còn ${remaining}</span>
-      <button class="session-badge__clear" onclick="clearSession()" title="Xóa session và bắt đầu lại">✕ Xóa</button>
-    `;
-  } catch (e) {
-    $badge.style.display = 'none';
-  }
-}
-
-/**
- * Xoá toàn bộ dữ liệu session (allCourses, kết quả tối ưu) và làm mới giao diện.
- */
-function clearSession() {
-  if (!confirm('Bạn chắc chắn muốn xóa toàn bộ dữ liệu phiên hiện tại?\nCác môn học và kết quả tối ưu sẽ bị xóa.')) return;
+function clearAllCourses() {
+  if (allCourses.length === 0) return;
+  if (!confirm('Bạn chắc chắn muốn xóa toàn bộ môn học đã thêm?\nCác môn học và kết quả tối ưu sẽ bị xóa.')) return;
 
   StateManager.clear();
   allCourses.length = 0;
@@ -922,8 +985,7 @@ function clearSession() {
   if ($optimizeResult) $optimizeResult.style.display = 'none';
 
   updateHeaderStats();
-  updateSessionBadge();
-  showToast('🗑️ Đã xóa toàn bộ dữ liệu phiên.');
+  showToast('🗑️ Đã xóa toàn bộ môn học.');
 }
 
 // ──────────────────────────────────────────────
@@ -948,6 +1010,15 @@ function clearSession() {
         const el = document.getElementById(id);
         if (el) el.checked = checked;
       });
+
+      // Đảm bảo tính đối kháng (loại trừ lẫn nhau) sau khi khôi phục cache
+      CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
+        const elA = document.getElementById(idA);
+        const elB = document.getElementById(idB);
+        if (elA && elB && elA.checked && elB.checked) {
+          elB.checked = false;
+        }
+      });
     }
 
     // Khôi phục filter nhóm lớp
@@ -969,8 +1040,6 @@ function clearSession() {
     } else {
       showToast(`♻️ Đã khôi phục ${courses.length} môn học từ phiên trước.`);
     }
-
-    updateSessionBadge();
   }
 })();
 
@@ -979,4 +1048,4 @@ window.selectCourse = selectCourse;
 window.removeCourse = removeCourse;
 window.toggleGroup = toggleGroup;
 window.selectResult = selectResult;
-window.clearSession = clearSession;
+window.clearAllCourses = clearAllCourses;
