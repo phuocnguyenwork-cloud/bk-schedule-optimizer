@@ -13,21 +13,17 @@ const ThemeManager = (() => {
 
   /** Áp dụng theme lên <html> element */
   function apply(theme) {
-    if (theme === 'dark') {
-      ROOT.setAttribute('data-theme', 'dark');
-    } else {
-      ROOT.removeAttribute('data-theme');
-    }
+    ROOT.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
   }
 
   /** Lấy theme hiện tại */
   function current() {
-    return ROOT.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    return ROOT.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
   }
 
   /** Khởi tạo từ localStorage */
   function init() {
-    const saved = localStorage.getItem(KEY) || 'light';
+    const saved = localStorage.getItem(KEY) || 'dark';
     apply(saved);
   }
 
@@ -402,6 +398,16 @@ function renderCoursesList() {
       const groupCount = course.classGroups.length;
       const availCount = course.classGroups.filter((g) => g.enrolled < g.capacity).length;
 
+      // Badge trạng thái nếu môn đã được chỉ định nhóm / bỏ qua nhóm riêng
+      const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
+      const disabledCount = Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes.length : 0;
+      const groupBadgeHtml = hasCustomFilter
+        ? `<span class="course-chip__group-badge" title="Chỉ xếp lịch với nhóm: ${course.allowedGroupTypes.join(', ')}">${course.allowedGroupTypes.join('+')}</span>`
+        : '';
+      const disabledBadgeHtml = disabledCount > 0
+        ? `<span class="course-chip__group-badge course-chip__group-badge--warn" title="Đã bỏ qua ${disabledCount} nhóm lớp khi xếp lịch">-${disabledCount} nhóm</span>`
+        : '';
+
       return `
         <div class="course-chip ${isActive ? 'course-chip--active' : ''} fade-in" 
              onclick="selectCourse(${idx})" 
@@ -413,6 +419,8 @@ function renderCoursesList() {
           <div class="course-chip__meta">
             <span class="course-chip__badge badge--credits">${course.credits} TC</span>
             <span class="course-chip__badge badge--groups">${availCount}/${groupCount} nhóm còn chỗ</span>
+            ${groupBadgeHtml}
+            ${disabledBadgeHtml}
             <button class="btn btn--small btn--danger" onclick="event.stopPropagation(); removeCourse(${idx})" title="Xóa môn này">✕</button>
           </div>
         </div>
@@ -421,27 +429,78 @@ function renderCoursesList() {
     .join('');
 }
 
-function renderCourseDetail(idx) {
+function getGlobalTypeFilters() {
+  return {
+    showA: $filterA ? $filterA.checked : true,
+    showCC: $filterCC ? $filterCC.checked : true,
+    showL: $filterL ? $filterL.checked : true,
+    showTN: $filterTN ? $filterTN.checked : true,
+  };
+}
+
+function filterGroupsByType(course, globalFilters = getGlobalTypeFilters()) {
+  const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
+  return course.classGroups.filter((group) => {
+    const gc = group.groupCode;
+    if (hasCustomFilter) {
+      return course.allowedGroupTypes.some(type => gc.startsWith(type));
+    }
+    if (gc.startsWith('CC')) return globalFilters.showCC;
+    if (gc.startsWith('A')) return globalFilters.showA;
+    if (gc.startsWith('L')) return globalFilters.showL;
+    if (gc.startsWith('TN')) return globalFilters.showTN;
+    return true;
+  });
+}
+
+function renderCourseDetail(idx, { scroll = true } = {}) {
   const course = allCourses[idx];
   if (!course) return;
 
-  const showA = $filterA ? $filterA.checked : true;
-  const showCC = $filterCC ? $filterCC.checked : true;
-  const showL = $filterL ? $filterL.checked : true;
-  const showTN = $filterTN ? $filterTN.checked : true;
+  const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
+  const filteredGroups = filterGroupsByType(course);
+  const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
+  const activeForOptimizeCount = filteredGroups.filter(g => !disabledSet.has(g.groupCode)).length;
 
-  const filteredGroups = course.classGroups.filter((group) => {
-    const gc = group.groupCode;
-    if (gc.startsWith('CC')) return showCC;
-    if (gc.startsWith('A')) return showA;
-    if (gc.startsWith('L')) return showL;
-    if (gc.startsWith('TN')) return showTN;
-    return true; // Hiển thị các nhóm có tiền tố lạ không nằm trong tiêu chí
-  });
+  // Render pills lọc nhóm xếp lịch
+  const availableTypes = getGroupTypesForCourse(course);
+  const pillsHtml = availableTypes.map(type => {
+    const countForType = course.classGroups.filter(g => g.groupCode.startsWith(type)).length;
+    const isActive = hasCustomFilter && course.allowedGroupTypes.includes(type);
+    return `<button class="filter-pill ${isActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, '${type}')">${escapeHtml(type)} (${countForType})</button>`;
+  }).join('');
+
+  const isAllActive = !hasCustomFilter;
+  const resetDisabledHtml = disabledSet.size > 0
+    ? `<button class="filter-pill filter-pill--reset" onclick="event.stopPropagation(); resetCourseDisabledGroups(${idx})" title="Bật lại các nhóm lớp đã bỏ qua">↺ Bật lại tất cả (${disabledSet.size} đã bỏ)</button>`
+    : '';
+  const noActiveWarning = filteredGroups.length > 0 && activeForOptimizeCount === 0
+    ? '<span class="filter-pill-warning">⚠️ Chưa chọn nhóm nào để xếp lịch</span>'
+    : '';
+
+  const groupFilterHtml = `
+    <div class="result-group-filter">
+      <span class="result-group-filter__label">Nhóm xếp lịch:</span>
+      <button class="filter-pill ${isAllActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, null)">Tất cả</button>
+      ${pillsHtml}
+      ${resetDisabledHtml}
+      ${filteredGroups.length === 0 && hasCustomFilter ? '<span class="filter-pill-warning">⚠️ 0 nhóm khả dụng</span>' : ''}
+      ${noActiveWarning}
+    </div>
+  `;
 
   $resultSection.style.display = 'block';
   $resultTitle.textContent = `${course.code} — ${course.name}`;
-  $resultDesc.textContent = `${course.credits} tín chỉ • Có ${course.classGroups.length} nhóm lớp (Đang hiển thị ${filteredGroups.length})`;
+  $resultDesc.textContent = `${course.credits} tín chỉ • Có ${course.classGroups.length} nhóm lớp (Đang hiển thị ${filteredGroups.length}, dùng xếp lịch ${activeForOptimizeCount})`;
+
+  // Thêm hàng pills filter nhóm ngay sau desc
+  let $groupFilter = document.getElementById('resultGroupFilter');
+  if (!$groupFilter) {
+    $groupFilter = document.createElement('div');
+    $groupFilter.id = 'resultGroupFilter';
+    $resultDesc.insertAdjacentElement('afterend', $groupFilter);
+  }
+  $groupFilter.innerHTML = groupFilterHtml;
 
   if (filteredGroups.length === 0) {
     $resultContent.innerHTML = '<div class="empty-state">Không có nhóm lớp nào khớp với bộ lọc.</div>';
@@ -475,8 +534,15 @@ function renderCourseDetail(idx) {
         })
         .join('');
 
+      const isGroupDisabled = disabledSet.has(group.groupCode);
+      const toggleBtnClass = isGroupDisabled ? 'btn-group-toggle--off' : 'btn-group-toggle--on';
+      const toggleBtnLabel = isGroupDisabled ? '✕ Bỏ qua' : '✓ Xếp lịch';
+      const toggleBtnTitle = isGroupDisabled
+        ? 'Nhóm này đang bị loại khỏi danh sách xếp lịch. Bấm để bật lại.'
+        : 'Nhóm này sẽ được dùng để xếp lịch. Bấm để bỏ qua.';
+
       return `
-        <div class="group-card fade-in" id="group-${idx}-${gIdx}">
+        <div class="group-card ${isGroupDisabled ? 'group-card--disabled' : ''} fade-in" id="group-${idx}-${gIdx}">
           <div class="group-card__header" onclick="toggleGroup('group-${idx}-${gIdx}')">
             <div class="group-card__left">
               <span class="group-card__code">${escapeHtml(group.groupCode)}</span>
@@ -484,6 +550,11 @@ function renderCourseDetail(idx) {
               <span class="group-card__lt-bt">LT: ${escapeHtml(group.theoryGroup)} | BT: ${escapeHtml(group.practiceGroup)}</span>
             </div>
             <div class="group-card__right">
+              <button class="btn-group-toggle ${toggleBtnClass}"
+                      onclick="event.stopPropagation(); toggleCourseGroup(${idx}, '${escapeHtml(group.groupCode)}')"
+                      title="${toggleBtnTitle}">
+                ${toggleBtnLabel}
+              </button>
               <span class="group-card__capacity ${capacityClass}">
                 ${capacityIcon} ${group.enrolled}/${group.capacity}
               </span>
@@ -511,8 +582,9 @@ function renderCourseDetail(idx) {
     })
     .join('');
 
-  // Smooth scroll to result
-  $resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (scroll) {
+    $resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 function updateHeaderStats() {
@@ -573,6 +645,108 @@ function toggleGroup(id) {
     el.classList.toggle('group-card--expanded');
   }
 }
+
+// ──────────────────────────────────────────────
+// Per-Course Group Filter Helpers
+// ──────────────────────────────────────────────
+
+/**
+ * Trả về danh sách các loại nhóm thực tế có trong môn học.
+ * Ví dụ: ['A', 'CC', 'TN']
+ * @param {object} course
+ * @returns {string[]}
+ */
+function getGroupTypesForCourse(course) {
+  const types = new Set();
+  for (const group of course.classGroups) {
+    const gc = group.groupCode;
+    if (gc.startsWith('CC')) types.add('CC');
+    else if (gc.startsWith('TN')) types.add('TN');
+    else if (gc.startsWith('L')) types.add('L');
+    else if (gc.startsWith('A')) types.add('A');
+    else types.add(gc.split('_')[0] || gc); // fallback cho tiền tố lạ
+  }
+  return Array.from(types).sort();
+}
+
+/**
+ * Toggle loại nhóm trong allowedGroupTypes của một môn.
+ * Nếu type === null → reset về null (dùng bộ lọc chung).
+ * @param {number} courseIdx
+ * @param {string|null} type
+ */
+function setCourseGroupFilter(courseIdx, type) {
+  const course = allCourses[courseIdx];
+  if (!course) return;
+
+  if (type === null) {
+    // Reset về bộ lọc chung
+    course.allowedGroupTypes = null;
+  } else {
+    if (!course.allowedGroupTypes) {
+      course.allowedGroupTypes = [type];
+    } else {
+      const idx = course.allowedGroupTypes.indexOf(type);
+      if (idx === -1) {
+        course.allowedGroupTypes.push(type);
+      } else {
+        course.allowedGroupTypes.splice(idx, 1);
+        // Nếu mảng rỗng → reset về null (giống Tất cả)
+        if (course.allowedGroupTypes.length === 0) {
+          course.allowedGroupTypes = null;
+        }
+      }
+    }
+  }
+
+  // Re-render để phản ánh thay đổi
+  renderCourseDetail(courseIdx, { scroll: false });
+  renderCoursesList();
+  StateManager.save();
+}
+
+/**
+ * Bật/tắt một nhóm lớp cụ thể (theo groupCode) cho việc xếp lịch của một môn.
+ * @param {number} courseIdx
+ * @param {string} groupCode
+ */
+function toggleCourseGroup(courseIdx, groupCode) {
+  const course = allCourses[courseIdx];
+  if (!course) return;
+
+  if (!Array.isArray(course.disabledGroupCodes)) {
+    course.disabledGroupCodes = [];
+  }
+
+  const idx = course.disabledGroupCodes.indexOf(groupCode);
+  if (idx === -1) {
+    course.disabledGroupCodes.push(groupCode);
+  } else {
+    course.disabledGroupCodes.splice(idx, 1);
+  }
+
+  renderCourseDetail(courseIdx, { scroll: false });
+  renderCoursesList();
+  StateManager.save();
+}
+
+/**
+ * Bật lại toàn bộ nhóm lớp đã bị bỏ qua cho một môn.
+ * @param {number} courseIdx
+ */
+function resetCourseDisabledGroups(courseIdx) {
+  const course = allCourses[courseIdx];
+  if (!course) return;
+  course.disabledGroupCodes = [];
+  renderCourseDetail(courseIdx, { scroll: false });
+  renderCoursesList();
+  StateManager.save();
+}
+
+// Expose globally for inline onclick handlers
+window.setCourseGroupFilter = setCourseGroupFilter;
+window.toggleCourseGroup = toggleCourseGroup;
+window.resetCourseDisabledGroups = resetCourseDisabledGroups;
 
 // ──────────────────────────────────────────────
 // Utilities
@@ -646,21 +820,13 @@ function handleOptimize() {
   $btnOptimize.disabled = true;
   $btnOptimize.innerHTML = '<span class="btn__icon">⏳</span> Đang tối ưu...';
 
-  // Lọc nhóm lớp theo tiêu chí (A, L, CC, TN)
-  const showA = $filterA ? $filterA.checked : true;
-  const showCC = $filterCC ? $filterCC.checked : true;
-  const showL = $filterL ? $filterL.checked : true;
-  const showTN = $filterTN ? $filterTN.checked : true;
+  // Lọc nhóm lớp theo loại (A, L, CC, TN) và loại trừ các nhóm lớp cụ thể đã tắt ở từng môn
+  const globalFilters = getGlobalTypeFilters();
 
   const filteredCourses = allCourses.map(course => {
-    const filteredGroups = course.classGroups.filter(group => {
-      const gc = group.groupCode;
-      if (gc.startsWith('CC')) return showCC;
-      if (gc.startsWith('A')) return showA;
-      if (gc.startsWith('L')) return showL;
-      if (gc.startsWith('TN')) return showTN;
-      return true;
-    });
+    const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
+    const filteredGroups = filterGroupsByType(course, globalFilters)
+      .filter(group => !disabledSet.has(group.groupCode));
     return { ...course, classGroups: filteredGroups };
   });
 
@@ -745,21 +911,10 @@ function renderOptimizeResults(solverResult) {
     return;
   }
 
-  // Thống kê
-  const statsHtml = `
-    <div class="optimize-stats">
-      <div class="stat-chip stat-chip--solver">
-        🔍 <span class="stat-chip__value">${stats.totalValid}</span> lịch hợp lệ
-      </div>
-      <div class="stat-chip stat-chip--solver">
-        🌿 <span class="stat-chip__value">${stats.totalExplored.toLocaleString()}</span> nhánh duyệt
-      </div>
-      <div class="stat-chip stat-chip--solver">
-        ⏱️ <span class="stat-chip__value">${stats.elapsedMs}</span>ms
-      </div>
-      ${stats.timedOut ? '<div class="stat-chip stat-chip--warning">⚠️ Timeout — kết quả chưa đầy đủ</div>' : ''}
-    </div>
-  `;
+  // Cảnh báo timeout nếu có
+  const statsHtml = stats.timedOut
+    ? '<div class="optimize-stats"><div class="stat-chip stat-chip--warning">⚠️ Timeout — kết quả chưa đầy đủ</div></div>'
+    : '';
 
   // Thanh chọn phương án (Tab bar)
   const tabsHtml = results.map((r, i) => `
@@ -776,15 +931,25 @@ function renderOptimizeResults(solverResult) {
       <span class="step-badge">4</span>
       <div>
         <h2 class="card__title">Kết quả tối ưu</h2>
-        <p class="card__desc">Tìm thấy ${stats.totalValid} lịch hợp lệ. Hiển thị Top ${results.length}.</p>
+        <p class="card__desc">Công cụ chỉ hỗ trợ sắp xếp lịch học. Không tự động đăng ký hộ nhé</p>
       </div>
     </div>
     ${statsHtml}
-    <div class="result-tabs" id="resultTabs">
-      ${tabsHtml}
-    </div>
-    <div class="result-detail" id="optimizeResultDetail">
-      <!-- Rendered by selectResult() -->
+    <div class="optimize-layout">
+      <div class="result-detail" id="optimizeResultDetail">
+        <!-- Rendered by selectResult() -->
+      </div>
+      <aside class="optimize-sidebar">
+        <div class="optimize-sidebar__section">
+          <h4>📌 Các phương án</h4>
+          <div class="result-tabs" id="resultTabs">
+            ${tabsHtml}
+          </div>
+        </div>
+        <div class="optimize-sidebar__section" id="optimizeSelectedGroups">
+          <!-- Rendered by renderResultDetail() -->
+        </div>
+      </aside>
     </div>
   `;
 
@@ -817,26 +982,6 @@ function renderResultDetail(idx) {
   const $detail = document.getElementById('optimizeResultDetail');
   if (!$detail) return;
 
-  // Bảng phân tích điểm
-  const CRITERIA_LABELS = {
-    critFewestDays: '📅 Số ngày học ít nhất',
-    critMostDays: '📅 Số ngày học nhiều nhất',
-    critEarlyWeek: '🌅 Ưu tiên đầu tuần',
-    critLateWeek: '🌆 Ưu tiên cuối tuần',
-    critMorning: '☀️ Ưu tiên buổi sáng',
-    critAfternoon: '🌙 Ưu tiên buổi chiều',
-    critClose: '🔗 Môn ngành gần nhau',
-    critFar: '🔗 Môn không ngành gần nhau',
-  };
-
-  const breakdownRows = Object.entries(result.breakdown)
-    .map(([key, val]) => `
-      <tr>
-        <td>${CRITERIA_LABELS[key] || key}</td>
-        <td class="td-score ${val >= 0 ? 'score--positive' : 'score--negative'}">${val >= 0 ? '+' : ''}${val.toFixed(1)}</td>
-      </tr>
-    `).join('');
-
   // Danh sách nhóm lớp được chọn
   const groupsList = result.groups.map(g => `
     <div class="selected-group">
@@ -857,34 +1002,21 @@ function renderResultDetail(idx) {
       </div>
     </div>
 
-    <div class="result-detail__grid">
-      <!-- Left: Timetable -->
-      <div class="result-detail__timetable">
-        <h4>📋 Lịch học theo tuần</h4>
-        ${timetableHtml}
-      </div>
-
-      <!-- Right: Analysis -->
-      <div class="result-detail__analysis">
-        <h4>📊 Phân tích điểm</h4>
-        <table class="breakdown-table">
-          <thead><tr><th>Tiêu chí</th><th>Điểm</th></tr></thead>
-          <tbody>${breakdownRows}</tbody>
-          <tfoot>
-            <tr>
-              <td><strong>Tổng</strong></td>
-              <td class="td-score"><strong>${result.totalScore.toFixed(1)}</strong></td>
-            </tr>
-          </tfoot>
-        </table>
-
-        <h4>🎯 Nhóm lớp được chọn</h4>
-        <div class="selected-groups-list">
-          ${groupsList}
-        </div>
-      </div>
+    <div class="result-detail__timetable">
+      <h4>📋 Lịch học theo tuần</h4>
+      ${timetableHtml}
     </div>
   `;
+
+  const $selectedGroups = document.getElementById('optimizeSelectedGroups');
+  if ($selectedGroups) {
+    $selectedGroups.innerHTML = `
+      <h4>🎯 Nhóm lớp được chọn</h4>
+      <div class="selected-groups-list">
+        ${groupsList}
+      </div>
+    `;
+  }
 }
 
 /**
