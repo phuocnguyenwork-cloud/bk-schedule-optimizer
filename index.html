@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
           rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=16">
+    <link rel="stylesheet" href="style.css?v=17">
   </head>
   <body>
     <div class="app">
@@ -47,6 +47,29 @@
               <p class="card__desc">Vào trang đăng ký môn học → bôi đen toàn bộ bảng lịch của <strong>một môn</strong> → Ctrl+C → dán vào ô bên dưới</p>
             </div>
           </div>
+          <!-- Lấy tự động từ MyBK (qua bookmarklet) -->
+          <div class="mybk-panel" id="mybkPanel">
+            <div class="mybk-panel__head">
+              <strong>⚡ Lấy lịch tự động từ MyBK</strong>
+              <span class="mybk-status" id="mybkStatus">Chưa kết nối</span>
+            </div>
+            <div class="mybk-panel__actions" id="mybkActions" hidden>
+              <button class="btn btn--primary" id="btnMybkRegistered" disabled>
+                <span class="btn__icon">📥</span> Lấy các môn đã đăng ký
+              </button>
+              <input type="text" id="mybkExtra" class="mybk-input" placeholder="Thêm môn khác: CO3135 CO3117 ..." autocomplete="off">
+              <button class="btn btn--ghost" id="btnMybkExtra" disabled>Lấy các môn này</button>
+            </div>
+            <div class="mybk-help" id="mybkHelp" hidden>
+              <p>Không cần copy-paste từng môn: cài nút <strong>"Lấy lịch MyBK"</strong> một lần,
+                rồi bấm nút đó khi đang ở trang MyBK để lấy toàn bộ lịch học.</p>
+              <p><a href="install.html" target="_blank" rel="noopener">Hướng dẫn cài nút (1 lần, 30 giây)</a></p>
+              <label class="mybk-file">Nạp file JSON (tạo bởi nút "Tải file JSON" trên trang MyBK):
+                <input type="file" id="mybkFile" accept=".json,application/json">
+              </label>
+            </div>
+          </div>
+          <div class="mybk-or">hoặc nhập thủ công:</div>
           <div class="input-area">
             <textarea id="courseInput"
                       class="textarea"
@@ -185,8 +208,10 @@ A01_A01	40/40	V	A01	..."
         <p>Công cụ chỉ hỗ trợ sắp xếp lịch học. Không tự động đăng ký hộ nhé</p>
       </footer>
     </div>
-    <script src="src/parser.js?v=16"></script>
-    <script src="src/optimizer_model.js?v=16"></script>
-    <script src="src/app.js?v=16"></script>
+    <script src="src/parser.js?v=17"></script>
+    <script src="src/optimizer_model.js?v=17"></script>
+    <script src="src/app.js?v=17"></script>
+    <script src="src/mybk-client.js?v=17"></script>
+    <script src="src/mybk-import.js?v=17"></script>
   </body>
 </html>

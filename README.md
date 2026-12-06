@@ -31,15 +31,25 @@
 ## 📁 Cấu Trúc Dự Án
 
 ```
-project1/
+bk-schedule-optimizer/
 ├── index.html               # Giao diện web chính
 ├── style.css                # CSS thiết kế giao diện
+├── install.html             # Trang cài nút "Lấy lịch MyBK" (tạo bởi bridge/build.py)
+├── bookmarklet.txt          # Chuỗi javascript:... của nút (tạo bởi bridge/build.py)
 ├── src/
-│   ├── parser.js            # Module bóc tách dữ liệu mybk
+│   ├── parser.js            # Module bóc tách dữ liệu mybk (dán thủ công)
 │   ├── optimizer_model.js   # Mô hình hóa toán học, ràng buộc & chấm điểm
-│   └── app.js               # Logic điều khiển UI và luồng xử lý
+│   ├── app.js               # Logic điều khiển UI và luồng xử lý
+│   ├── mybk-client.js       # Nhận dữ liệu từ nút bookmarklet, làm sạch dữ liệu
+│   └── mybk-import.js       # Đổi dữ liệu MyBK sang mô hình của parser + panel kết nối
+├── bridge/
+│   ├── mybk-bridge.src.js   # Mã nguồn nút bookmarklet (chạy trên trang MyBK)
+│   └── build.py             # Thu gọn mã, tạo install.html và bookmarklet.txt
+├── test_parser.js           # Unit test parser
 ├── test_parser_full.js      # Unit test bóc tách dữ liệu
 ├── test_parser_spaces.js    # Unit test xử lý dữ liệu khoảng trắng
+├── test_optimizer_model.js  # Unit test mô hình tối ưu
+├── test_mybk_import.js      # Unit test bộ chuyển đổi dữ liệu MyBK
 └── README.md
 ```
 
@@ -48,10 +58,39 @@ project1/
 
 ## 🛠️ Hướng Dẫn Sử Dụng
 
-1. Mở trực tiếp file `index.html` trong trình duyệt web bất kỳ.
-2. Hoặc chạy máy chủ tĩnh (Static Server) cục bộ:
-   ```bash
-   npx http-server -p 3000
-   ```
-3. Truy cập `http://localhost:3000` trên trình duyệt.
-4. Sao chép thông tin thời khóa biểu môn học từ MyBK, dán vào ô nhập liệu và nhấn **"Phân tích dữ liệu"**.
+Trang đang chạy tại: https://phuocnguyenwork-cloud.github.io/bk-schedule-optimizer/
+
+### Cách 1: Lấy lịch tự động từ MyBK (khuyên dùng)
+
+1. Mở [install.html](https://phuocnguyenwork-cloud.github.io/bk-schedule-optimizer/install.html), kéo nút **"Lấy lịch MyBK"** lên thanh dấu trang (làm một lần).
+2. Vào MyBK, đăng nhập, mở **Đăng ký môn học → Hiệu chỉnh môn học**, rồi bấm nút vừa cài.
+3. Tool tự mở và kết nối. Bấm **"Lấy các môn đã đăng ký"** hoặc nhập thêm mã môn để lấy mọi nhóm lớp.
+
+Nút chỉ **đọc** lịch học bằng phiên đăng nhập sẵn có của bạn; không đăng ký, không huỷ, không gửi dữ liệu đi đâu ngoài tool này.
+Hãy giữ tab MyBK mở trong lúc dùng tool. Nếu trình duyệt chặn liên lạc giữa 2 tab, bấm **"Tải file JSON"** trong hộp xanh trên MyBK rồi nạp file đó vào tool.
+
+### Cách 2: Dán thủ công
+
+Sao chép bảng lịch của từng môn từ MyBK, dán vào ô nhập liệu và nhấn **"Thêm môn"**.
+
+### Chạy cục bộ
+
+- **Có máy chủ cục bộ (đầy đủ tính năng):** `python -m http.server 3000` (hoặc `npx http-server -p 3000`) trong thư mục dự án,
+  build nút với `python bridge/build.py --tool-url http://localhost:3000/index.html --out .`, rồi mở `http://localhost:3000`.
+- **Nhấn đúp `index.html` (`file://`):** chỉ dùng được cách dán thủ công, hoặc build `python bridge/build.py --no-tool --out .`
+  và nạp file JSON (chỉ lấy được các môn đã đăng ký).
+
+### Triển khai / đổi địa chỉ
+
+Nút bookmarklet gắn cứng địa chỉ tool. Khi đổi địa chỉ (đổi tên repo, tên miền...) phải build lại và người dùng phải cài lại nút:
+
+```bash
+python bridge/build.py --tool-url https://phuocnguyenwork-cloud.github.io/bk-schedule-optimizer/index.html --out .
+```
+
+### Kiểm thử
+
+```bash
+node test_parser.js && node test_parser_full.js && node test_parser_spaces.js
+node test_optimizer_model.js && node test_mybk_import.js
+```

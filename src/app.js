@@ -1175,9 +1175,52 @@ function clearAllCourses() {
   }
 })();
 
+// ──────────────────────────────────────────────
+// Thêm / cập nhật môn từ nguồn bên ngoài (MyBK bridge)
+// ──────────────────────────────────────────────
+
+/**
+ * Thêm môn mới hoặc cập nhật môn đã có (cùng mã) bằng dữ liệu mới nhất.
+ * Với môn đã có: giữ nguyên lựa chọn lọc nhóm lớp của người dùng
+ * (allowedGroupTypes, disabledGroupCodes) để không mất cấu hình khi lấy lại dữ liệu.
+ *
+ * @param {object[]} newCourses - Course đúng mô hình của parser.js
+ * @returns {{added: number, updated: number}}
+ */
+function upsertCourses(newCourses) {
+  let added = 0;
+  let updated = 0;
+
+  for (const course of newCourses) {
+    const idx = allCourses.findIndex((c) => c.code === course.code);
+    if (idx === -1) {
+      allCourses.push(course);
+      added++;
+    } else {
+      const old = allCourses[idx];
+      if (old.allowedGroupTypes) course.allowedGroupTypes = old.allowedGroupTypes;
+      if (Array.isArray(old.disabledGroupCodes)) {
+        course.disabledGroupCodes = old.disabledGroupCodes.filter((code) =>
+          course.classGroups.some((g) => g.groupCode === code));
+      }
+      allCourses[idx] = course;
+      updated++;
+    }
+  }
+
+  renderCoursesList();
+  updateHeaderStats();
+  if (activeCourseIndex !== null && allCourses[activeCourseIndex]) {
+    renderCourseDetail(activeCourseIndex, { scroll: false });
+  }
+  StateManager.save();
+  return { added, updated };
+}
+
 // Make functions available globally for inline onclick handlers
 window.selectCourse = selectCourse;
 window.removeCourse = removeCourse;
 window.toggleGroup = toggleGroup;
 window.selectResult = selectResult;
 window.clearAllCourses = clearAllCourses;
+window.upsertCourses = upsertCourses;

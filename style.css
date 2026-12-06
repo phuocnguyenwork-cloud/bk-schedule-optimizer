@@ -1440,3 +1440,71 @@ body::before {
   background: rgba(15, 23, 42, 0.5);
   opacity: 0.5;
 }
+
+/* ═══ Lấy lịch tự động từ MyBK ═══ */
+[hidden] { display: none !important; }
+
+.mybk-panel {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+}
+
+.mybk-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--text-primary);
+}
+
+.mybk-status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.mybk-status--ok { color: var(--accent-emerald); }
+.mybk-status--busy { color: var(--accent-blue); }
+.mybk-status--warn { color: var(--accent-amber); }
+.mybk-status--err { color: var(--accent-red); }
+
+.mybk-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mybk-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 9px 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.mybk-input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+}
+
+.mybk-help {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.mybk-help p { margin: 0 0 6px; }
+.mybk-help a { color: var(--text-accent); }
+.mybk-file { display: block; margin-top: 6px; color: var(--text-muted); font-size: 0.8rem; }
+.mybk-file input { display: block; margin-top: 4px; color: var(--text-secondary); }
+
+.mybk-or {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
