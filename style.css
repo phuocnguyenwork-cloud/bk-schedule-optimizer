@@ -1122,13 +1122,59 @@ body::before {
 
 .result-detail__header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 0.65rem;
   padding: 0.75rem 1rem;
   background: var(--bg-input);
   border-radius: var(--radius-md);
   margin-bottom: 1rem;
   border: 1px solid var(--border-color);
+}
+
+.result-detail__title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.result-detail__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.result-modified-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--accent-amber);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.result-detail__timetable-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.result-detail__timetable-head h4 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.result-detail__hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .result-detail__title {
@@ -1211,6 +1257,15 @@ body::before {
   position: relative;
 }
 
+.timetable__cell--clickable {
+  cursor: pointer;
+}
+
+.timetable__cell--selected {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: -2px;
+}
+
 .timetable__cell--filled:hover {
   filter: brightness(1.2);
   transform: scale(1.02);
@@ -1218,10 +1273,18 @@ body::before {
   box-shadow: var(--shadow-md);
 }
 
+[data-theme="light"] .timetable__cell--filled:hover {
+  filter: brightness(0.95);
+}
+
 .timetable__course-code {
   font-weight: 700;
   font-size: 0.72rem;
   line-height: 1.1;
+}
+
+[data-theme="light"] .timetable__course-code {
+  filter: brightness(0.7) saturate(1.25);
 }
 
 .timetable__cell-detail {
@@ -1507,4 +1570,279 @@ body::before {
   margin: 0 0 8px;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+/* ═══ Interactive Group Picker in Optimize Result ═══ */
+
+.selected-group--clickable {
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.selected-group--clickable:hover {
+  border-color: var(--accent-blue);
+  background: var(--bg-card-hover);
+}
+
+.selected-group--active {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.group-picker-card {
+  background: var(--bg-input);
+  border: 1px solid var(--accent-blue);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+  animation: fadeIn 0.2s ease;
+}
+
+.group-picker-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.group-picker-card__head h4 {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-accent);
+  margin: 0;
+}
+
+.group-picker-card__head p {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  margin: 0.15rem 0 0;
+}
+
+.group-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.group-picker__empty {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-style: italic;
+  padding: 0.5rem 0;
+}
+
+.group-picker-item {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  transition: var(--transition);
+}
+
+.group-picker-item--valid {
+  cursor: pointer;
+}
+
+.group-picker-item--valid:hover {
+  border-color: var(--accent-blue);
+  background: var(--bg-card-hover);
+}
+
+.group-picker-item--current {
+  border-color: var(--accent-emerald);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.group-picker-item--conflict {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.group-picker-item__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+
+.group-picker-item__badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+}
+
+.group-picker-item__badge--current {
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--accent-emerald);
+}
+
+.group-picker-item__badge--valid {
+  background: rgba(59, 130, 246, 0.15);
+  color: var(--text-accent);
+}
+
+.group-picker-item__badge--conflict {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--accent-red);
+}
+
+.group-picker-item__meta {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-top: 0.2rem;
+  line-height: 1.35;
+}
+
+.group-picker-item__conflict {
+  font-size: 0.7rem;
+  color: var(--accent-red);
+  margin-top: 0.2rem;
+}
+
+/* ═══ Google Calendar Modal ═══ */
+
+.gcal-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.gcal-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 14, 26, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+.gcal-modal__dialog {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 480px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 1.25rem;
+  animation: fadeIn 0.2s ease;
+}
+
+.gcal-modal__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.gcal-modal__header h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gcal-modal__sub {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 0.15rem;
+}
+
+.gcal-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.gcal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.gcal-field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.gcal-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.gcal-client-box {
+  padding: 0.65rem 0.75rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.gcal-client-box__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.gcal-client-box__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.gcal-status {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+}
+
+.gcal-status--busy {
+  border-color: var(--accent-blue);
+  color: var(--text-accent);
+}
+
+.gcal-status--ok {
+  border-color: var(--accent-emerald);
+  color: var(--accent-emerald);
+}
+
+.gcal-status--ok a {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.gcal-status--err {
+  border-color: var(--accent-red);
+  color: var(--accent-red);
+}
+
+.gcal-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.15rem;
+}
+
+.gcal-modal__footer .btn--primary {
+  flex: 1 1 auto;
+  justify-content: center;
 }

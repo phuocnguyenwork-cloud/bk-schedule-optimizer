@@ -96,19 +96,27 @@
 
   function post(action, data) {
     if (!ALLOWED[action]) return Promise.reject(new Error('Endpoint không được phép: ' + action));
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var abortTimer = ctrl ? setTimeout(function () { ctrl.abort(); }, 4500) : null;
     return fetch('/dkmh/' + action + '.action', {
       method: 'POST',
       credentials: 'same-origin',
+      signal: ctrl ? ctrl.signal : undefined,
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'X-Requested-With': 'XMLHttpRequest'
       },
       body: new URLSearchParams(data || {}).toString()
     }).then(function (r) {
+      if (abortTimer) clearTimeout(abortTimer);
       if (!r.ok) throw new Error('MyBK trả lỗi HTTP ' + r.status);
       if (r.url.indexOf('/dkmh/') < 0) throw new Error('Phiên đăng nhập có thể đã hết hạn, hãy tải lại MyBK');
       return r.text();
-    }, function () {
+    }, function (err) {
+      if (abortTimer) clearTimeout(abortTimer);
+      if (err && err.name === 'AbortError') {
+        throw new Error('MyBK phản hồi quá chậm hoặc phiên đăng nhập đã hết hạn, hãy tải lại MyBK');
+      }
       throw new Error('Không gọi được MyBK (lỗi mạng hoặc phiên đăng nhập đã hết hạn)');
     });
   }

@@ -76,27 +76,75 @@
         if (pending[d.id]) pending[d.id](d);
       });
 
-      function request(msg, onMessage) {
+      function makeError(code, message) {
+        var err = new Error(message);
+        err.code = code;
+        return err;
+      }
+
+      function rejectAllPending(err) {
+        Object.keys(pending).forEach(function (k) {
+          var fn = pending[k];
+          delete pending[k];
+          if (fn && fn.abort) fn.abort(err);
+        });
+      }
+
+      function request(msg, onMessage, timeoutMs) {
+        var limit = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 5000;
         return new Promise(function (res, rej) {
+          if (!opener || opener.closed) {
+            rej(makeError('DISCONNECTED', 'Mất kết nối tới trang MyBK. Hãy reset trang MyBK và nhấn bookmarklet lại.'));
+            return;
+          }
           var id = 'r' + (++seq);
           msg.id = id;
-          pending[id] = function (d) {
+          var reqTimer = null;
+
+          function cleanup() {
+            if (reqTimer) { clearTimeout(reqTimer); reqTimer = null; }
+            delete pending[id];
+          }
+
+          function armTimer() {
+            if (reqTimer) clearTimeout(reqTimer);
+            reqTimer = setTimeout(function () {
+              cleanup();
+              rej(makeError('REQUEST_TIMEOUT', 'Không tìm thấy môn hoặc mất kết nối tới MyBK (quá 5 giây). Cần reset trang MyBK và nhấn bookmarklet lại.'));
+            }, limit);
+          }
+
+          var handler = function (d) {
             var r;
-            try { r = onMessage(d); } catch (x) { delete pending[id]; rej(x); return; }
-            if (d.type === 'error') { delete pending[id]; rej(new Error(str(d.message) || 'Lỗi từ MyBK')); }
-            else if (r && r.done) { delete pending[id]; res(r.value); }
+            try { r = onMessage(d); } catch (x) { cleanup(); rej(x); return; }
+            if (d.type === 'error') { cleanup(); rej(new Error(str(d.message) || 'Lỗi từ MyBK')); }
+            else if (r && r.done) { cleanup(); res(r.value); }
+            else { armTimer(); }
           };
-          send(msg);
+          handler.abort = function (err) {
+            cleanup();
+            rej(err);
+          };
+
+          pending[id] = handler;
+          armTimer();
+          try {
+            send(msg);
+          } catch (x) {
+            cleanup();
+            rej(makeError('DISCONNECTED', 'Không gửi được yêu cầu tới MyBK. Hãy reset trang MyBK và nhấn bookmarklet lại.'));
+          }
         });
       }
 
       function makeApi(ready) {
+        var reqTimeout = options.requestTimeoutMs || 5000;
         var self = {
           hasDot: ready.hasDot === true,
           registered: function () {
             return request({ type: 'registered' }, function (d) {
               if (d.type === 'registered') return { done: true, value: (Array.isArray(d.courses) ? d.courses : []).map(sanitizeCourse) };
-            });
+            }, reqTimeout);
           },
           courses: function (codes, onCourse) {
             var results = [];
@@ -106,7 +154,7 @@
               else if (d.type === 'course-error') r = { code: str(d.code), error: str(d.message) };
               if (r) { results.push(r); if (onCourse) onCourse(r); }
               if (d.type === 'done') return { done: true, value: results };
-            });
+            }, reqTimeout);
           },
           all: function (onCourse) {
             return self.registered().then(function (reg) {
@@ -119,8 +167,12 @@
           }
         };
         var watch = setInterval(function () {
-          if (opener.closed) { clearInterval(watch); if (options.onDisconnect) options.onDisconnect(); }
-        }, 2000);
+          if (opener.closed) {
+            clearInterval(watch);
+            rejectAllPending(makeError('DISCONNECTED', 'Tab MyBK đã đóng hoặc mất kết nối. Hãy reset MyBK và nhấn bookmarklet lại.'));
+            if (options.onDisconnect) options.onDisconnect();
+          }
+        }, 1000);
         return self;
       }
 

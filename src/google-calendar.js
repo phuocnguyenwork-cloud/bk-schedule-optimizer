@@ -1,0 +1,375 @@
+/**
+ * Google Calendar Integration & ICS Export for BK Schedule Optimizer
+ * Uses Google Identity Services (OAuth2 token client) + Google Calendar API v3,
+ * plus a local .ics file export fallback.
+ */
+(function (global) {
+  'use strict';
+
+  const CLIENT_ID_KEY = 'BK_GCAL_CLIENT_ID';
+  const START_DATE_KEY = 'BK_GCAL_START_DATE';
+  const DEFAULT_GOOGLE_CLIENT_ID = '';
+  const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+  const TIMEZONE = 'Asia/Ho_Chi_Minh';
+
+  // Khung giờ chuẩn theo tiết học tại HCMUT (Tiết 1 bắt đầu 06:00)
+  const PERIOD_TIMES = {
+    1: ['06:00', '06:50'],
+    2: ['07:00', '07:50'],
+    3: ['08:00', '08:50'],
+    4: ['09:00', '09:50'],
+    5: ['10:00', '10:50'],
+    6: ['11:00', '11:50'],
+    7: ['12:00', '12:50'],
+    8: ['13:00', '13:50'],
+    9: ['14:00', '14:50'],
+    10: ['15:00', '15:50'],
+    11: ['16:00', '16:50'],
+    12: ['17:00', '17:50'],
+    13: ['18:00', '18:50'],
+    14: ['18:50', '19:40'],
+    15: ['19:40', '20:30'],
+    16: ['20:30', '21:20'],
+    17: ['21:20', '22:10'],
+  };
+
+  function getClientId() {
+    try {
+      return (localStorage.getItem(CLIENT_ID_KEY) || DEFAULT_GOOGLE_CLIENT_ID || '').trim();
+    } catch (e) {
+      return DEFAULT_GOOGLE_CLIENT_ID;
+    }
+  }
+
+  function setClientId(id) {
+    try {
+      const clean = (id || '').trim();
+      if (clean) localStorage.setItem(CLIENT_ID_KEY, clean);
+      else localStorage.removeItem(CLIENT_ID_KEY);
+    } catch (e) {
+      // ignore storage errors
+    }
+  }
+
+  function getSavedStartDate() {
+    try {
+      return localStorage.getItem(START_DATE_KEY) || getDefaultMondayStr();
+    } catch (e) {
+      return getDefaultMondayStr();
+    }
+  }
+
+  function saveStartDate(dateStr) {
+    try {
+      if (dateStr) localStorage.setItem(START_DATE_KEY, dateStr);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  /** Trả về Thứ 2 của tuần hiện tại ở dạng YYYY-MM-DD */
+  function getDefaultMondayStr() {
+    const now = new Date();
+    const day = now.getDay(); // 0=CN, 1=T2..6=T7
+    const diff = day === 0 ? -6 : 1 - day;
+    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+    return formatDateYMD(mon);
+  }
+
+  function parseYMD(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function formatDateYMD(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function formatDateCompact(d) {
+    return formatDateYMD(d).replace(/-/g, '');
+  }
+
+  function addDays(baseDate, days) {
+    return new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + days);
+  }
+
+  /** Gom danh sách tiết thành các block liên tiếp: [2,3,4, 7,8] → [{start:2,end:4},{start:7,end:8}] */
+  function splitPeriodBlocks(periods) {
+    const sorted = [...new Set((periods || []).map(Number))].filter((p) => PERIOD_TIMES[p]).sort((a, b) => a - b);
+    if (sorted.length === 0) return [];
+    const blocks = [];
+    let start = sorted[0];
+    let end = sorted[0];
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i] === end + 1) {
+        end = sorted[i];
+      } else {
+        blocks.push({ start, end });
+        start = sorted[i];
+        end = sorted[i];
+      }
+    }
+    blocks.push({ start, end });
+    return blocks;
+  }
+
+  /**
+   * Tạo danh sách sự kiện chuẩn hóa từ các nhóm lớp đã chọn.
+   * @param {object[]} groups
+   * @param {{ startDate: string, useReminder?: boolean }} options
+   */
+  function buildEvents(groups, options) {
+    const week1Monday = parseYMD(options && options.startDate);
+    if (!week1Monday) {
+      throw new Error('Ngày bắt đầu Tuần 1 không hợp lệ.');
+    }
+    const useReminder = options && options.useReminder !== false;
+    const events = [];
+
+    for (const g of groups || []) {
+      for (const s of g.schedules || []) {
+        if (!s.dayOfWeek || s.dayOfWeek < 2 || s.dayOfWeek > 8) continue;
+        const blocks = splitPeriodBlocks(s.periods);
+        if (blocks.length === 0) continue;
+
+        const weeks = [...new Set((s.weeks || []).map(Number))].filter((w) => w >= 1).sort((a, b) => a - b);
+        const effectiveWeeks = weeks.length > 0 ? weeks : [1];
+        const minWeek = effectiveWeeks[0];
+        const maxWeek = effectiveWeeks[effectiveWeeks.length - 1];
+        const dayOffset = s.dayOfWeek - 2; // T2=0 .. CN=6
+
+        const firstDate = addDays(week1Monday, (minWeek - 1) * 7 + dayOffset);
+        const lastDate = addDays(week1Monday, (maxWeek - 1) * 7 + dayOffset);
+        const firstYMD = formatDateYMD(firstDate);
+
+        // Nếu nhiều tuần, tạo RRULE hàng tuần + EXDATE cho các tuần nghỉ ở giữa
+        const weekSet = new Set(effectiveWeeks);
+        const exdates = [];
+        if (maxWeek > minWeek) {
+          for (let w = minWeek; w <= maxWeek; w++) {
+            if (!weekSet.has(w)) {
+              exdates.push(addDays(week1Monday, (w - 1) * 7 + dayOffset));
+            }
+          }
+        }
+
+        for (const blk of blocks) {
+          const startHHMM = PERIOD_TIMES[blk.start][0];
+          const endHHMM = PERIOD_TIMES[blk.end][1];
+          const startCompactTime = startHHMM.replace(':', '') + '00';
+          const endCompactTime = endHHMM.replace(':', '') + '00';
+
+          const recurrence = [];
+          if (maxWeek > minWeek) {
+            // 23:59:59+07:00 = 16:59:59Z cùng ngày
+            recurrence.push(`RRULE:FREQ=WEEKLY;UNTIL=${formatDateCompact(lastDate)}T165959Z`);
+            if (exdates.length > 0) {
+              const exVals = exdates.map((d) => `${formatDateCompact(d)}T${startCompactTime}`).join(',');
+              recurrence.push(`EXDATE;TZID=${TIMEZONE}:${exVals}`);
+            }
+          }
+
+          const location = `${s.room ? s.room + ' - ' : ''}${s.campus ? 'CS' + s.campus : ''}`.trim();
+          const summary = `${g.courseCode} (${g.groupCode}) — ${g.courseName}`;
+          const description = [
+            `Môn học: ${g.courseCode} — ${g.courseName}`,
+            `Nhóm lớp: ${g.groupCode}`,
+            `Phòng: ${s.room || '—'} (CS${s.campus || '—'})`,
+            `Tiết: ${blk.start}–${blk.end} (${startHHMM}–${endHHMM})`,
+            `Tuần học: ${effectiveWeeks.join(', ')}`,
+            '',
+            'Được tạo từ BK Schedule Optimizer',
+          ].join('\n');
+
+          events.push({
+            summary,
+            location,
+            description,
+            firstYMD,
+            firstCompact: formatDateCompact(firstDate),
+            startHHMM,
+            endHHMM,
+            startCompactTime,
+            endCompactTime,
+            recurrence,
+            useReminder,
+          });
+        }
+      }
+    }
+
+    return events;
+  }
+
+  /** Xin OAuth access token bằng popup Google Sign-In */
+  function requestAccessToken(clientId) {
+    return new Promise((resolve, reject) => {
+      if (!global.google || !global.google.accounts || !global.google.accounts.oauth2) {
+        reject(new Error('Chưa tải được thư viện Google Identity Services. Kiểm tra kết nối mạng hoặc trình chặn quảng cáo.'));
+        return;
+      }
+
+      let settled = false;
+      const tokenClient = global.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: CALENDAR_SCOPE,
+        callback: (resp) => {
+          if (settled) return;
+          settled = true;
+          if (resp && resp.access_token) {
+            resolve(resp.access_token);
+          } else {
+            reject(new Error((resp && (resp.error_description || resp.error)) || 'Đăng nhập Google không thành công.'));
+          }
+        },
+        error_callback: (err) => {
+          if (settled) return;
+          settled = true;
+          reject(new Error((err && err.message) || 'Cửa sổ đăng nhập Google đã bị đóng hoặc bị chặn.'));
+        },
+      });
+
+      tokenClient.requestAccessToken({ prompt: 'select_account' });
+    });
+  }
+
+  /** Đăng nhập Google và thêm toàn bộ lịch học vào Google Calendar chính */
+  async function syncToGoogleCalendar(groups, options, onProgress) {
+    const clientId = (options && options.clientId) || getClientId();
+    if (!clientId) {
+      const err = new Error('Chưa cấu hình Google OAuth Client ID.');
+      err.code = 'MISSING_CLIENT_ID';
+      throw err;
+    }
+
+    const events = buildEvents(groups, options);
+    if (events.length === 0) {
+      throw new Error('Không có buổi học nào để thêm vào lịch.');
+    }
+
+    const accessToken = await requestAccessToken(clientId);
+
+    let created = 0;
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (onProgress) onProgress(i + 1, events.length, ev.summary);
+
+      const body = {
+        summary: ev.summary,
+        location: ev.location || undefined,
+        description: ev.description,
+        start: {
+          dateTime: `${ev.firstYMD}T${ev.startHHMM}:00+07:00`,
+          timeZone: TIMEZONE,
+        },
+        end: {
+          dateTime: `${ev.firstYMD}T${ev.endHHMM}:00+07:00`,
+          timeZone: TIMEZONE,
+        },
+        reminders: ev.useReminder
+          ? { useDefault: false, overrides: [{ method: 'popup', minutes: 15 }] }
+          : { useDefault: true },
+      };
+
+      if (ev.recurrence.length > 0) {
+        body.recurrence = ev.recurrence;
+      }
+
+      const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          if (errJson && errJson.error && errJson.error.message) {
+            detail = errJson.error.message;
+          }
+        } catch (_) {}
+        throw new Error(`Lỗi Google Calendar API (${detail})`);
+      }
+
+      created++;
+    }
+
+    return { created, total: events.length };
+  }
+
+  function escapeIcsText(s) {
+    return String(s || '')
+      .replace(/\\/g, '\\\\')
+      .replace(/\r?\n/g, '\\n')
+      .replace(/,/g, '\\,')
+      .replace(/;/g, '\\;');
+  }
+
+  /** Xuất file .ics (tương thích Google Calendar, Apple Calendar, Outlook) */
+  function downloadIcs(groups, options) {
+    const events = buildEvents(groups, options);
+    if (events.length === 0) {
+      throw new Error('Không có buổi học nào để xuất file .ics.');
+    }
+
+    const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//BK Schedule Optimizer//HCMUT//VI',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+    ];
+
+    events.forEach((ev, idx) => {
+      lines.push('BEGIN:VEVENT');
+      lines.push(`UID:bk-opt-${nowStamp}-${idx}@bkschedule`);
+      lines.push(`DTSTAMP:${nowStamp}`);
+      lines.push(`DTSTART;TZID=${TIMEZONE}:${ev.firstCompact}T${ev.startCompactTime}`);
+      lines.push(`DTEND;TZID=${TIMEZONE}:${ev.firstCompact}T${ev.endCompactTime}`);
+      ev.recurrence.forEach((r) => lines.push(r));
+      lines.push(`SUMMARY:${escapeIcsText(ev.summary)}`);
+      if (ev.location) lines.push(`LOCATION:${escapeIcsText(ev.location)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText(ev.description)}`);
+      if (ev.useReminder) {
+        lines.push('BEGIN:VALARM');
+        lines.push('ACTION:DISPLAY');
+        lines.push('DESCRIPTION:Sắp đến giờ học');
+        lines.push('TRIGGER:-PT15M');
+        lines.push('END:VALARM');
+      }
+      lines.push('END:VEVENT');
+    });
+
+    lines.push('END:VCALENDAR');
+
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'bk-lich-hoc.ics';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return events.length;
+  }
+
+  global.BKGoogleCalendar = {
+    getClientId,
+    setClientId,
+    getSavedStartDate,
+    saveStartDate,
+    buildEvents,
+    syncToGoogleCalendar,
+    downloadIcs,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

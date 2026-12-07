@@ -10,7 +10,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
           rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=17">
+    <link rel="stylesheet" href="style.css?v=18">
+    <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('BK_THEME') || 'light');</script>
   </head>
   <body>
     <div class="app">
@@ -208,10 +209,69 @@ A01_A01	40/40	V	A01	..."
         <p>Công cụ chỉ hỗ trợ sắp xếp lịch học. Không tự động đăng ký hộ nhé</p>
       </footer>
     </div>
-    <script src="src/parser.js?v=17"></script>
-    <script src="src/optimizer_model.js?v=17"></script>
-    <script src="src/app.js?v=17"></script>
-    <script src="src/mybk-client.js?v=17"></script>
-    <script src="src/mybk-import.js?v=17"></script>
+
+    <!-- ═══ Modal: Thêm vào Google Lịch ═══ -->
+    <div class="gcal-modal" id="gcalModal" hidden>
+      <div class="gcal-modal__backdrop" id="gcalBackdrop"></div>
+      <div class="gcal-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="gcalModalTitle">
+        <div class="gcal-modal__header">
+          <div>
+            <h3 id="gcalModalTitle">📅 Thêm vào Google Lịch</h3>
+            <p class="gcal-modal__sub" id="gcalModalSub"></p>
+          </div>
+          <button class="btn btn--small btn--ghost" id="btnGcalClose" aria-label="Đóng">✕</button>
+        </div>
+
+        <div class="gcal-modal__body">
+          <div class="gcal-field">
+            <label for="gcalStartDate">Ngày Thứ 2 của Tuần 1 (bắt đầu học kỳ)</label>
+            <input type="date" id="gcalStartDate" class="mybk-input">
+            <p class="gcal-hint">Mỗi buổi học sẽ được tạo theo đúng tuần học trong dữ liệu môn và khung giờ chuẩn HCMUT.</p>
+          </div>
+
+          <label class="filter-checkbox">
+            <input type="checkbox" id="gcalReminder" checked>
+            Nhắc nhở trước 15 phút
+          </label>
+
+          <div class="gcal-client-box">
+            <div class="gcal-client-box__head">
+              <span>🔑 Google OAuth Client ID</span>
+              <button type="button" class="btn btn--small btn--ghost" id="btnGcalToggleClient">Cấu hình</button>
+            </div>
+            <div class="gcal-client-box__body" id="gcalClientIdWrap" hidden>
+              <input type="text"
+                     id="gcalClientIdInput"
+                     class="mybk-input"
+                     placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com"
+                     autocomplete="off">
+              <p class="gcal-hint">
+                Tạo miễn phí trong Google Cloud Console (OAuth 2.0 Web Client ID, thêm origin trang web này vào Authorized JavaScript origins).
+                Client ID được lưu trên trình duyệt của bạn.
+              </p>
+            </div>
+          </div>
+
+          <div class="gcal-status" id="gcalStatus" hidden></div>
+        </div>
+
+        <div class="gcal-modal__footer">
+          <button type="button" class="btn btn--primary" id="btnGcalSync">
+            <span class="btn__icon">📅</span> Đăng nhập Google & Thêm vào Lịch
+          </button>
+          <button type="button" class="btn btn--ghost" id="btnGcalDownloadIcs">
+            <span class="btn__icon">⬇️</span> Tải file .ics
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="src/parser.js?v=18"></script>
+    <script src="src/optimizer_model.js?v=18"></script>
+    <script src="src/google-calendar.js?v=18"></script>
+    <script src="src/app.js?v=18"></script>
+    <script src="src/mybk-client.js?v=18"></script>
+    <script src="src/mybk-import.js?v=18"></script>
   </body>
 </html>

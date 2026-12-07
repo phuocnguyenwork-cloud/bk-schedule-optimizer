@@ -152,9 +152,21 @@
 
     async function run(task) {
       setBusy(true);
-      try { await task(); setStatus('Đã kết nối với MyBK', 'ok'); }
-      catch (e) { setStatus('Lỗi: ' + e.message, 'err'); toast('Lỗi MyBK: ' + e.message, true); }
-      finally { setBusy(false); }
+      try {
+        await task();
+        setStatus('Đã kết nối với MyBK', 'ok');
+      } catch (e) {
+        if (e && (e.code === 'REQUEST_TIMEOUT' || e.code === 'DISCONNECTED')) {
+          setStatus(e.message, 'err');
+          $help.hidden = false;
+          toast(e.message, true);
+        } else {
+          setStatus('Lỗi: ' + e.message, 'err');
+          toast('Lỗi MyBK: ' + e.message, true);
+        }
+      } finally {
+        setBusy(false);
+      }
     }
 
     $btnReg.addEventListener('click', () => run(async () => {
@@ -190,9 +202,10 @@
     }
     setStatus('Đang kết nối với tab MyBK...', 'busy');
     global.MyBKBridge.connect({
+      requestTimeoutMs: 5000,
       onDisconnect: () => {
         bridge = null; $actions.hidden = true; $help.hidden = false;
-        setStatus('Tab MyBK đã đóng. Hãy bấm lại nút trên trang MyBK.', 'err');
+        setStatus('Tab MyBK đã đóng. Hãy reset trang MyBK và bấm lại bookmarklet.', 'err');
       },
     }).then((b) => {
       bridge = b;

@@ -23,7 +23,7 @@ const ThemeManager = (() => {
 
   /** Khởi tạo từ localStorage */
   function init() {
-    const saved = localStorage.getItem(KEY) || 'dark';
+    const saved = localStorage.getItem(KEY) || 'light';
     apply(saved);
   }
 
@@ -219,6 +219,10 @@ if ($btnClearAllCourses) {
       if (activeCourseIndex !== null) {
         renderCourseDetail(activeCourseIndex);
       }
+      if (activePickerCourseCode && window._solverResults) {
+        renderOptimizeGroupPicker(activeResultIndex);
+      }
+      StateManager.save();
     });
   }
 });
@@ -857,6 +861,7 @@ function handleOptimize() {
       });
       console.groupEnd();
 
+      window._lastActiveCriteria = activeCriteria;
       renderOptimizeResults(result);
 
       // Lưu kết quả tối ưu vào localStorage
@@ -879,6 +884,22 @@ function handleOptimize() {
 /** @type {number|null} Index of currently selected schedule result */
 let activeResultIndex = 0;
 
+/** @type {string|null} Course code currently open in optimize group-switcher */
+let activePickerCourseCode = null;
+
+function getActiveCriteriaMap() {
+  const criteriaIds = [
+    'critFewestDays', 'critMostDays', 'critEarlyWeek', 'critLateWeek',
+    'critMorning', 'critAfternoon', 'critClose', 'critFar'
+  ];
+  const map = {};
+  for (const id of criteriaIds) {
+    const el = document.getElementById(id);
+    if (el && el.checked) map[id] = 1;
+  }
+  return Object.keys(map).length > 0 ? map : (window._lastActiveCriteria || {});
+}
+
 function renderOptimizeResults(solverResult) {
   // Tạo hoặc lấy container kết quả
   let $optimizeResult = document.getElementById('optimizeResultSection');
@@ -890,6 +911,7 @@ function renderOptimizeResults(solverResult) {
   }
 
   const { results, stats } = solverResult;
+  activePickerCourseCode = null;
 
   if (results.length === 0) {
     $optimizeResult.innerHTML = `
@@ -949,6 +971,9 @@ function renderOptimizeResults(solverResult) {
         <div class="optimize-sidebar__section" id="optimizeSelectedGroups">
           <!-- Rendered by renderResultDetail() -->
         </div>
+        <div class="optimize-sidebar__section" id="optimizeGroupPicker" hidden>
+          <!-- Rendered by openOptimizeGroupPicker() -->
+        </div>
       </aside>
     </div>
   `;
@@ -964,6 +989,7 @@ function renderOptimizeResults(solverResult) {
 
 function selectResult(idx) {
   activeResultIndex = idx;
+  activePickerCourseCode = null;
 
   // Update tab active state
   const tabs = document.querySelectorAll('.result-tab');
@@ -974,6 +1000,15 @@ function selectResult(idx) {
   renderResultDetail(idx);
 }
 
+function updateResultTabLabel(idx) {
+  const results = window._solverResults;
+  if (!results || !results[idx]) return;
+  const tab = document.querySelector(`.result-tab[data-result-idx="${idx}"] .result-tab__score`);
+  if (tab) {
+    tab.textContent = `${results[idx].totalScore.toFixed(1)} điểm`;
+  }
+}
+
 function renderResultDetail(idx) {
   const results = window._solverResults;
   if (!results || !results[idx]) return;
@@ -982,28 +1017,48 @@ function renderResultDetail(idx) {
   const $detail = document.getElementById('optimizeResultDetail');
   if (!$detail) return;
 
-  // Danh sách nhóm lớp được chọn
-  const groupsList = result.groups.map(g => `
-    <div class="selected-group">
-      <span class="selected-group__code">${escapeHtml(g.courseCode)}</span>
-      <span class="selected-group__name">${escapeHtml(g.courseName)}</span>
-      <span class="selected-group__group badge--groups">${escapeHtml(g.groupCode)}</span>
-    </div>
-  `).join('');
+  // Danh sách nhóm lớp được chọn (bấm vào từng môn để xem/đổi nhóm lớp khác)
+  const groupsList = result.groups.map(g => {
+    const isPicked = g.courseCode === activePickerCourseCode;
+    return `
+      <div class="selected-group selected-group--clickable ${isPicked ? 'selected-group--active' : ''}"
+           onclick="openOptimizeGroupPicker('${escapeHtml(g.courseCode)}')"
+           title="Bấm để xem và thử đổi nhóm lớp khác cho ${escapeHtml(g.courseCode)}">
+        <span class="selected-group__code">${escapeHtml(g.courseCode)}</span>
+        <span class="selected-group__name">${escapeHtml(g.courseName)}</span>
+        <span class="selected-group__group badge--groups">${escapeHtml(g.groupCode)}</span>
+      </div>
+    `;
+  }).join('');
 
   // Timetable Grid
   const timetableHtml = renderTimetableGrid(result.groups);
+  const modifiedHtml = result._isModified
+    ? `<span class="result-modified-badge">Đã chỉnh tay</span>
+       <button type="button" class="btn btn--small btn--ghost" onclick="resetModifiedResult(${idx})" title="Khôi phục lại tổ hợp ban đầu của phương án này">↺ Khôi phục</button>`
+    : '';
 
   $detail.innerHTML = `
     <div class="result-detail__header">
-      <h3 class="result-detail__title">Phương án #${result.rank}</h3>
-      <div class="result-detail__total-score">
-        Tổng điểm: <strong>${result.totalScore.toFixed(1)}</strong>
+      <div class="result-detail__title-wrap">
+        <h3 class="result-detail__title">Phương án #${result.rank}</h3>
+        ${modifiedHtml}
+      </div>
+      <div class="result-detail__actions">
+        <div class="result-detail__total-score">
+          Tổng điểm: <strong>${result.totalScore.toFixed(1)}</strong>
+        </div>
+        <button type="button" class="btn btn--small btn--primary" onclick="openGoogleCalendarModal(${idx})">
+          📅 Thêm vào Google Lịch
+        </button>
       </div>
     </div>
 
     <div class="result-detail__timetable">
-      <h4>📋 Lịch học theo tuần</h4>
+      <div class="result-detail__timetable-head">
+        <h4>📋 Lịch học theo tuần</h4>
+        <span class="result-detail__hint">💡 Nhấn vào một môn trên lịch để thử đổi nhóm lớp khác</span>
+      </div>
       ${timetableHtml}
     </div>
   `;
@@ -1017,6 +1072,211 @@ function renderResultDetail(idx) {
       </div>
     `;
   }
+
+  renderOptimizeGroupPicker(idx);
+}
+
+function openOptimizeGroupPicker(courseCode) {
+  if (activePickerCourseCode === courseCode) {
+    activePickerCourseCode = null;
+  } else {
+    activePickerCourseCode = courseCode;
+  }
+  renderResultDetail(activeResultIndex);
+}
+
+function closeOptimizeGroupPicker() {
+  activePickerCourseCode = null;
+  renderResultDetail(activeResultIndex);
+}
+
+function formatGroupScheduleBrief(group) {
+  if (!group.schedules || group.schedules.length === 0) return 'Chưa có lịch';
+  return group.schedules.map(s => {
+    const pStr = s.periods && s.periods.length > 0
+      ? `T${s.periods[0]}${s.periods.length > 1 ? '-' + s.periods[s.periods.length - 1] : ''}`
+      : '—';
+    const dayStr = s.dayOfWeek === 8 ? 'CN' : `T${s.dayOfWeek}`;
+    const roomStr = s.room ? `${s.room}` : '';
+    const csStr = s.campus ? `CS${s.campus}` : '';
+    return `${dayStr} (${pStr}${roomStr ? ' • ' + roomStr : ''}${csStr ? ' ' + csStr : ''})`;
+  }).join(' | ');
+}
+
+function renderOptimizeGroupPicker(idx) {
+  const $picker = document.getElementById('optimizeGroupPicker');
+  if (!$picker) return;
+
+  if (!activePickerCourseCode) {
+    $picker.hidden = true;
+    $picker.innerHTML = '';
+    return;
+  }
+
+  const results = window._solverResults;
+  const result = results && results[idx];
+  if (!result) {
+    $picker.hidden = true;
+    return;
+  }
+
+  const course = allCourses.find(c => c.code === activePickerCourseCode);
+  if (!course) {
+    $picker.hidden = true;
+    return;
+  }
+
+  const currentSelected = result.groups.find(g => g.courseCode === activePickerCourseCode);
+  const currentGroupCode = currentSelected ? currentSelected.groupCode : null;
+
+  // Lọc các nhóm lớp theo đúng bộ lọc loại nhóm lớp người dùng đang chọn
+  const typeFilteredGroups = filterGroupsByType(course, getGlobalTypeFilters());
+  const modeledCourse = window.BKOptimizerModel.modelCourse({ ...course, classGroups: typeFilteredGroups });
+  const otherGroups = result.groups.filter(g => g.courseCode !== activePickerCourseCode);
+  const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
+
+  const candidates = modeledCourse.classGroups.map(mg => {
+    const conflicts = [];
+    for (const og of otherGroups) {
+      if (window.BKOptimizerModel.hasGroupConflict(mg, og)) {
+        conflicts.push(`${og.courseCode} (${og.groupCode})`);
+      }
+    }
+    return {
+      modeled: mg,
+      isCurrent: mg.groupCode === currentGroupCode,
+      conflicts,
+      isExcludedInStep2: disabledSet.has(mg.groupCode),
+    };
+  });
+
+  // Đưa nhóm đang chọn và các nhóm hợp lệ lên trước, nhóm bị trùng xuống dưới
+  candidates.sort((a, b) => {
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    const aOk = a.conflicts.length === 0;
+    const bOk = b.conflicts.length === 0;
+    if (aOk !== bOk) return aOk ? -1 : 1;
+    return a.modeled.groupCode.localeCompare(b.modeled.groupCode);
+  });
+
+  let itemsHtml = '';
+  if (candidates.length === 0) {
+    itemsHtml = '<div class="group-picker__empty">Không có nhóm lớp nào khớp bộ lọc loại nhóm lớp hiện tại.</div>';
+  } else {
+    itemsHtml = candidates.map(c => {
+      const g = c.modeled;
+      const raw = g.rawGroup || {};
+      const capText = raw.capacity ? `${raw.enrolled ?? 0}/${raw.capacity}` : '';
+      const schedBrief = formatGroupScheduleBrief(g);
+      const hasConflict = c.conflicts.length > 0;
+
+      if (c.isCurrent) {
+        return `
+          <div class="group-picker-item group-picker-item--current">
+            <div class="group-picker-item__top">
+              <strong>${escapeHtml(g.groupCode)}</strong>
+              <span class="group-picker-item__badge group-picker-item__badge--current">Đang chọn</span>
+            </div>
+            <div class="group-picker-item__meta">${escapeHtml(schedBrief)}${capText ? ' • ' + escapeHtml(capText) : ''}</div>
+          </div>
+        `;
+      }
+
+      if (!hasConflict) {
+        return `
+          <button type="button"
+                  class="group-picker-item group-picker-item--valid"
+                  onclick="applyGroupSwapInResult('${escapeHtml(course.code)}', '${escapeHtml(g.groupCode)}')">
+            <div class="group-picker-item__top">
+              <strong>${escapeHtml(g.groupCode)}</strong>
+              <span class="group-picker-item__badge group-picker-item__badge--valid">✓ Xem thử</span>
+            </div>
+            <div class="group-picker-item__meta">
+              ${escapeHtml(schedBrief)}${capText ? ' • ' + escapeHtml(capText) : ''}${c.isExcludedInStep2 ? ' • (đã ẩn ở bước 2)' : ''}
+            </div>
+          </button>
+        `;
+      }
+
+      return `
+        <div class="group-picker-item group-picker-item--conflict" title="Không thể chọn vì trùng lịch hoặc thiếu thời gian chuyển cơ sở">
+          <div class="group-picker-item__top">
+            <strong>${escapeHtml(g.groupCode)}</strong>
+            <span class="group-picker-item__badge group-picker-item__badge--conflict">⚠️ Trùng lịch</span>
+          </div>
+          <div class="group-picker-item__meta">${escapeHtml(schedBrief)}</div>
+          <div class="group-picker-item__conflict">Trùng với: ${escapeHtml(c.conflicts.join(', '))}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  $picker.hidden = false;
+  $picker.innerHTML = `
+    <div class="group-picker-card">
+      <div class="group-picker-card__head">
+        <div>
+          <h4>🔄 Đổi nhóm: ${escapeHtml(course.code)}</h4>
+          <p>${escapeHtml(course.name)}</p>
+        </div>
+        <button type="button" class="btn btn--small btn--ghost" onclick="closeOptimizeGroupPicker()" title="Đóng">✕</button>
+      </div>
+      <div class="group-picker-list">
+        ${itemsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function applyGroupSwapInResult(courseCode, newGroupCode) {
+  const results = window._solverResults;
+  const result = results && results[activeResultIndex];
+  if (!result) return;
+
+  const course = allCourses.find(c => c.code === courseCode);
+  if (!course) return;
+
+  const modeledCourse = window.BKOptimizerModel.modelCourse(course);
+  const newModeledGroup = modeledCourse.classGroups.find(g => g.groupCode === newGroupCode);
+  if (!newModeledGroup) return;
+
+  if (!result._originalGroups) {
+    result._originalGroups = [...result.groups];
+    result._originalScore = result.totalScore;
+    result._originalBreakdown = result.breakdown;
+  }
+
+  result.groups = result.groups.map(g => (g.courseCode === courseCode ? newModeledGroup : g));
+  const criteria = getActiveCriteriaMap();
+  if (Object.keys(criteria).length > 0) {
+    const evalRes = window.BKOptimizerModel.evaluateSchedule(result.groups, criteria);
+    result.totalScore = evalRes.totalScore;
+    result.breakdown = evalRes.breakdown;
+  }
+  result._isModified = true;
+
+  updateResultTabLabel(activeResultIndex);
+  renderResultDetail(activeResultIndex);
+  StateManager.save(results);
+}
+
+function resetModifiedResult(idx) {
+  const results = window._solverResults;
+  const result = results && results[idx];
+  if (!result || !result._originalGroups) return;
+
+  result.groups = [...result._originalGroups];
+  result.totalScore = result._originalScore;
+  result.breakdown = result._originalBreakdown;
+  delete result._originalGroups;
+  delete result._originalScore;
+  delete result._originalBreakdown;
+  result._isModified = false;
+
+  updateResultTabLabel(idx);
+  renderResultDetail(idx);
+  StateManager.save(results);
+  showToast('↺ Đã khôi phục phương án gốc.');
 }
 
 /**
@@ -1077,7 +1337,11 @@ function renderTimetableGrid(groups) {
       const key = `${d.num}_${p}`;
       const cell = grid[key];
       if (cell) {
-        html += `<td class="timetable__cell timetable__cell--filled" style="background-color: ${cell.color}20; border-left: 3px solid ${cell.color};">
+        const isPicked = cell.courseCode === activePickerCourseCode;
+        html += `<td class="timetable__cell timetable__cell--filled timetable__cell--clickable ${isPicked ? 'timetable__cell--selected' : ''}"
+                     onclick="openOptimizeGroupPicker('${escapeHtml(cell.courseCode)}')"
+                     title="Bấm để xem/đổi nhóm lớp khác cho môn ${escapeHtml(cell.courseCode)}"
+                     style="background-color: ${cell.color}20; border-left: 3px solid ${cell.color};">
           <div class="timetable__course-code" style="color: ${cell.color}">${escapeHtml(cell.courseCode)}</div>
           <div class="timetable__cell-detail">${escapeHtml(cell.groupCode)}</div>
           <div class="timetable__cell-detail">${escapeHtml(cell.room)} CS${escapeHtml(cell.campus)}</div>
@@ -1217,6 +1481,147 @@ function upsertCourses(newCourses) {
   return { added, updated };
 }
 
+// ──────────────────────────────────────────────
+// Google Calendar Modal Controller
+// ──────────────────────────────────────────────
+
+let gcalModalResultIndex = 0;
+
+function openGoogleCalendarModal(idx) {
+  const results = window._solverResults;
+  const result = results && results[typeof idx === 'number' ? idx : activeResultIndex];
+  if (!result || !window.BKGoogleCalendar) return;
+
+  gcalModalResultIndex = typeof idx === 'number' ? idx : activeResultIndex;
+  const $modal = document.getElementById('gcalModal');
+  const $sub = document.getElementById('gcalModalSub');
+  const $startDate = document.getElementById('gcalStartDate');
+  const $clientInput = document.getElementById('gcalClientIdInput');
+  const $clientWrap = document.getElementById('gcalClientIdWrap');
+  const $status = document.getElementById('gcalStatus');
+
+  if (!$modal) return;
+
+  const clientId = window.BKGoogleCalendar.getClientId();
+  if ($sub) $sub.textContent = `Phương án #${result.rank} • ${result.groups.length} môn học`;
+  if ($startDate) $startDate.value = window.BKGoogleCalendar.getSavedStartDate();
+  if ($clientInput) $clientInput.value = clientId;
+  if ($clientWrap) $clientWrap.hidden = !!clientId;
+  if ($status) {
+    $status.hidden = true;
+    $status.textContent = '';
+    $status.className = 'gcal-status';
+  }
+
+  $modal.hidden = false;
+}
+
+function closeGoogleCalendarModal() {
+  const $modal = document.getElementById('gcalModal');
+  if ($modal) $modal.hidden = true;
+}
+
+(function initGoogleCalendarModal() {
+  const $modal = document.getElementById('gcalModal');
+  if (!$modal) return;
+
+  const $backdrop = document.getElementById('gcalBackdrop');
+  const $btnClose = document.getElementById('btnGcalClose');
+  const $btnToggleClient = document.getElementById('btnGcalToggleClient');
+  const $clientWrap = document.getElementById('gcalClientIdWrap');
+  const $clientInput = document.getElementById('gcalClientIdInput');
+  const $startDate = document.getElementById('gcalStartDate');
+  const $reminder = document.getElementById('gcalReminder');
+  const $status = document.getElementById('gcalStatus');
+  const $btnSync = document.getElementById('btnGcalSync');
+  const $btnIcs = document.getElementById('btnGcalDownloadIcs');
+
+  const setGcalStatus = (html, kind) => {
+    if (!$status) return;
+    $status.hidden = false;
+    $status.className = 'gcal-status' + (kind ? ` gcal-status--${kind}` : '');
+    $status.innerHTML = html;
+  };
+
+  if ($backdrop) $backdrop.addEventListener('click', closeGoogleCalendarModal);
+  if ($btnClose) $btnClose.addEventListener('click', closeGoogleCalendarModal);
+  if ($btnToggleClient && $clientWrap) {
+    $btnToggleClient.addEventListener('click', () => {
+      $clientWrap.hidden = !$clientWrap.hidden;
+    });
+  }
+
+  if ($btnSync) {
+    $btnSync.addEventListener('click', async () => {
+      const results = window._solverResults;
+      const result = results && results[gcalModalResultIndex];
+      if (!result || !window.BKGoogleCalendar) return;
+
+      const startDate = $startDate ? $startDate.value : '';
+      const useReminder = $reminder ? $reminder.checked : true;
+      const typedClientId = $clientInput ? $clientInput.value.trim() : '';
+
+      if (typedClientId) {
+        window.BKGoogleCalendar.setClientId(typedClientId);
+      }
+      window.BKGoogleCalendar.saveStartDate(startDate);
+
+      $btnSync.disabled = true;
+      setGcalStatus('⏳ Đang mở cửa sổ đăng nhập Google...', 'busy');
+
+      try {
+        const res = await window.BKGoogleCalendar.syncToGoogleCalendar(
+          result.groups,
+          { startDate, useReminder, clientId: typedClientId || window.BKGoogleCalendar.getClientId() },
+          (done, total) => setGcalStatus(`⏳ Đang thêm ${done}/${total} buổi học vào Google Lịch...`, 'busy')
+        );
+        setGcalStatus(
+          `✅ Đã thêm thành công <strong>${res.created}</strong> chuỗi buổi học vào Google Lịch! ` +
+          `<a href="https://calendar.google.com" target="_blank" rel="noopener">Mở Google Calendar ↗</a>`,
+          'ok'
+        );
+        showToast(`✅ Đã thêm ${res.created} buổi học vào Google Lịch!`);
+      } catch (err) {
+        if (err && err.code === 'MISSING_CLIENT_ID') {
+          if ($clientWrap) $clientWrap.hidden = false;
+          if ($clientInput) $clientInput.focus();
+          setGcalStatus(
+            '⚠️ Chưa có Google OAuth Client ID. Hãy dán Client ID ở mục <strong>🔑 Google OAuth Client ID</strong> phía trên để đăng nhập Google, hoặc dùng nút <strong>Tải file .ics</strong> bên cạnh.',
+            'err'
+          );
+        } else {
+          setGcalStatus(`❌ ${escapeHtml(err.message || String(err))}`, 'err');
+        }
+      } finally {
+        $btnSync.disabled = false;
+      }
+    });
+  }
+
+  if ($btnIcs) {
+    $btnIcs.addEventListener('click', () => {
+      const results = window._solverResults;
+      const result = results && results[gcalModalResultIndex];
+      if (!result || !window.BKGoogleCalendar) return;
+
+      const startDate = $startDate ? $startDate.value : '';
+      const useReminder = $reminder ? $reminder.checked : true;
+      window.BKGoogleCalendar.saveStartDate(startDate);
+
+      try {
+        const count = window.BKGoogleCalendar.downloadIcs(result.groups, { startDate, useReminder });
+        setGcalStatus(
+          `✅ Đã tải file <code>bk-lich-hoc.ics</code> (${count} buổi học). Bạn có thể mở file hoặc nhập vào Google Calendar → Cài đặt → Nhập & xuất.`,
+          'ok'
+        );
+        showToast(`✅ Đã tải file bk-lich-hoc.ics (${count} buổi học)!`);
+      } catch (err) {
+        setGcalStatus(`❌ ${escapeHtml(err.message || String(err))}`, 'err');
+      }
+    });
+  }
+})();
+
 // Make functions available globally for inline onclick handlers
 window.selectCourse = selectCourse;
 window.removeCourse = removeCourse;
@@ -1224,3 +1629,9 @@ window.toggleGroup = toggleGroup;
 window.selectResult = selectResult;
 window.clearAllCourses = clearAllCourses;
 window.upsertCourses = upsertCourses;
+window.openOptimizeGroupPicker = openOptimizeGroupPicker;
+window.closeOptimizeGroupPicker = closeOptimizeGroupPicker;
+window.applyGroupSwapInResult = applyGroupSwapInResult;
+window.resetModifiedResult = resetModifiedResult;
+window.openGoogleCalendarModal = openGoogleCalendarModal;
+window.closeGoogleCalendarModal = closeGoogleCalendarModal;
