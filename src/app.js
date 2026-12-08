@@ -1801,6 +1801,36 @@ function closeGoogleCalendarModal() {
   }
 })();
 
+// ──────────────────────────────────────────────
+// Manual Copy Guide Modal Controller
+// ──────────────────────────────────────────────
+
+function openManualGuideModal() {
+  const $modal = document.getElementById('manualGuideModal');
+  if ($modal) $modal.hidden = false;
+}
+
+function closeManualGuideModal() {
+  const $modal = document.getElementById('manualGuideModal');
+  if ($modal) $modal.hidden = true;
+}
+
+(function initManualGuideModal() {
+  const $btnOpen = document.getElementById('btnManualGuide');
+  const $modal = document.getElementById('manualGuideModal');
+  const $backdrop = document.getElementById('manualGuideBackdrop');
+  const $btnClose = document.getElementById('btnManualGuideClose');
+
+  if ($btnOpen) $btnOpen.addEventListener('click', openManualGuideModal);
+  if ($backdrop) $backdrop.addEventListener('click', closeManualGuideModal);
+  if ($btnClose) $btnClose.addEventListener('click', closeManualGuideModal);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $modal && !$modal.hidden) {
+      closeManualGuideModal();
+    }
+  });
+})();
+
 // Make functions available globally for inline onclick handlers
 window.selectCourse = selectCourse;
 window.removeCourse = removeCourse;

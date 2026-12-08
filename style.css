@@ -455,6 +455,12 @@ textarea {
   display: none;
 }
 
+.input-guide-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .input-actions {
   display: flex;
   align-items: center;
@@ -1426,6 +1432,136 @@ textarea {
   align-items: center;
   gap: 8px;
   margin-top: 16px;
+}
+
+/* ═══ Manual Copy Guide Modal ═══ */
+
+.guide-modal[hidden] {
+  display: none;
+}
+
+.guide-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.guide-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+.guide-modal__dialog {
+  position: relative;
+  width: 100%;
+  max-width: 680px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.guide-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.guide-modal__header h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.guide-modal__body {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.guide-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.guide-step:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.guide-step__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.guide-step__desc {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.guide-step__desc strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.guide-step__desc code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.guide-step__media {
+  margin-top: 2px;
+}
+
+.guide-step__media img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.guide-step__placeholder {
+  width: 100%;
+  min-height: 140px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
 }
 
 /* ═══ Responsive (< 1000px) ═══ */
