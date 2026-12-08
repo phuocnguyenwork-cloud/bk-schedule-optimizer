@@ -3,6 +3,8 @@
  * Handles UI interactions, course management, and parse result rendering.
  */
 
+const ENABLE_GOOGLE_CALENDAR = false;
+
 // ──────────────────────────────────────────────
 // Theme Manager (Dark / Light)
 // ──────────────────────────────────────────────
@@ -1073,9 +1075,10 @@ function renderResultDetail(idx) {
         <div class="result-detail__total-score">
           Tổng điểm: <strong>${result.totalScore.toFixed(1)}</strong>
         </div>
+        ${ENABLE_GOOGLE_CALENDAR ? `
         <button type="button" class="btn btn--small btn--primary" onclick="openGoogleCalendarModal(${idx})">
           📅 Thêm vào Google Lịch
-        </button>
+        </button>` : ''}
       </div>
     </div>
 
@@ -1518,6 +1521,7 @@ function upsertCourses(newCourses) {
 let gcalModalResultIndex = 0;
 
 function openGoogleCalendarModal(idx) {
+  if (!ENABLE_GOOGLE_CALENDAR) return;
   const results = window._solverResults;
   const result = results && results[typeof idx === 'number' ? idx : activeResultIndex];
   if (!result || !window.BKGoogleCalendar) return;
