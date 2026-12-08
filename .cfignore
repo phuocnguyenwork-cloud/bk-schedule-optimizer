@@ -1,0 +1,7 @@
+.git
+.vscode
+src/node_modules
+test_*.js
+implementation_plan.md
+README.md
+.gitignore
