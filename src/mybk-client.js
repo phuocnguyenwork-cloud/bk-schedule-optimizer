@@ -91,7 +91,7 @@
       }
 
       function request(msg, onMessage, timeoutMs) {
-        var limit = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 5000;
+        var limit = typeof timeoutMs === 'number' ? timeoutMs : 0;
         return new Promise(function (res, rej) {
           if (!opener || opener.closed) {
             rej(makeError('DISCONNECTED', 'Mất kết nối tới trang MyBK. Hãy reset trang MyBK và nhấn bookmarklet lại.'));
@@ -108,9 +108,11 @@
 
           function armTimer() {
             if (reqTimer) clearTimeout(reqTimer);
+            reqTimer = null;
+            if (limit <= 0) return;
             reqTimer = setTimeout(function () {
               cleanup();
-              rej(makeError('REQUEST_TIMEOUT', 'Không tìm thấy môn hoặc mất kết nối tới MyBK (quá 5 giây). Cần reset trang MyBK và nhấn bookmarklet lại.'));
+              rej(makeError('REQUEST_TIMEOUT', 'Yêu cầu tới MyBK đã hết thời gian chờ. Hãy reset trang MyBK và nhấn bookmarklet lại.'));
             }, limit);
           }
 
@@ -138,7 +140,7 @@
       }
 
       function makeApi(ready) {
-        var reqTimeout = options.requestTimeoutMs || 5000;
+        var reqTimeout = typeof options.requestTimeoutMs === 'number' ? options.requestTimeoutMs : 0;
         var self = {
           hasDot: ready.hasDot === true,
           registered: function () {

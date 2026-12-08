@@ -202,7 +202,7 @@
     }
     setStatus('Đang kết nối với tab MyBK...', 'busy');
     global.MyBKBridge.connect({
-      requestTimeoutMs: 5000,
+      requestTimeoutMs: 0,
       onDisconnect: () => {
         bridge = null; $actions.hidden = true; $help.hidden = false;
         setStatus('Tab MyBK đã đóng. Hãy reset trang MyBK và bấm lại bookmarklet.', 'err');
