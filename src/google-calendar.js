@@ -7,9 +7,12 @@
   'use strict';
 
   const CLIENT_ID_KEY = 'BK_GCAL_CLIENT_ID';
-  const START_DATE_KEY = 'BK_GCAL_START_DATE';
+  const START_DATE_KEY = 'BK_GCAL_START_DATE_HK262';
+  const CALENDAR_NAME_KEY = 'BK_GCAL_NAME_HK262';
+  const DEFAULT_START_DATE = '2027-01-11';
+  const DEFAULT_CALENDAR_NAME = 'HK262';
   const DEFAULT_GOOGLE_CLIENT_ID = '';
-  const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+  const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
   const TIMEZONE = 'Asia/Ho_Chi_Minh';
 
   // Khung giờ chuẩn theo tiết học tại HCMUT (Tiết 1 bắt đầu 06:00)
@@ -53,9 +56,9 @@
 
   function getSavedStartDate() {
     try {
-      return localStorage.getItem(START_DATE_KEY) || getDefaultMondayStr();
+      return localStorage.getItem(START_DATE_KEY) || DEFAULT_START_DATE;
     } catch (e) {
-      return getDefaultMondayStr();
+      return DEFAULT_START_DATE;
     }
   }
 
@@ -67,13 +70,27 @@
     }
   }
 
-  /** Trả về Thứ 2 của tuần hiện tại ở dạng YYYY-MM-DD */
+  function getSavedCalendarName() {
+    try {
+      return (localStorage.getItem(CALENDAR_NAME_KEY) || DEFAULT_CALENDAR_NAME).trim() || DEFAULT_CALENDAR_NAME;
+    } catch (e) {
+      return DEFAULT_CALENDAR_NAME;
+    }
+  }
+
+  function saveCalendarName(name) {
+    try {
+      const clean = (name || '').trim();
+      if (clean) localStorage.setItem(CALENDAR_NAME_KEY, clean);
+      else localStorage.removeItem(CALENDAR_NAME_KEY);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  /** Trả về Thứ 2 mặc định cho học kỳ (11/1/2027) ở dạng YYYY-MM-DD */
   function getDefaultMondayStr() {
-    const now = new Date();
-    const day = now.getDay(); // 0=CN, 1=T2..6=T7
-    const diff = day === 0 ? -6 : 1 - day;
-    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
-    return formatDateYMD(mon);
+    return DEFAULT_START_DATE;
   }
 
   function parseYMD(ymd) {
@@ -237,7 +254,51 @@
     });
   }
 
-  /** Đăng nhập Google và thêm toàn bộ lịch học vào Google Calendar chính */
+  /** Tìm bộ lịch theo tên (ví dụ HK262) hoặc tạo mới nếu chưa có */
+  async function ensureCalendar(accessToken, calendarName) {
+    const targetName = (calendarName || '').trim();
+    if (!targetName) return 'primary';
+
+    const listRes = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=writer', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (listRes.ok) {
+      const listJson = await listRes.json();
+      const existing = (listJson.items || []).find(
+        (c) => (c.summary || '').trim().toLowerCase() === targetName.toLowerCase()
+      );
+      if (existing && existing.id) {
+        return existing.id;
+      }
+    }
+
+    const createRes = await fetch('https://www.googleapis.com/calendar/v3/calendars', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        summary: targetName,
+        timeZone: TIMEZONE,
+        description: `Thời khóa biểu ${targetName} tạo bởi BK Schedule Optimizer`,
+      }),
+    });
+
+    if (!createRes.ok) {
+      let detail = `HTTP ${createRes.status}`;
+      try {
+        const errJson = await createRes.json();
+        if (errJson && errJson.error && errJson.error.message) detail = errJson.error.message;
+      } catch (_) {}
+      throw new Error(`Không tạo được bộ lịch "${targetName}" (${detail})`);
+    }
+
+    const createdCal = await createRes.json();
+    return createdCal.id || 'primary';
+  }
+
+  /** Đăng nhập Google và thêm toàn bộ lịch học vào bộ lịch Google Calendar (mặc định HK262) */
   async function syncToGoogleCalendar(groups, options, onProgress) {
     const clientId = (options && options.clientId) || getClientId();
     if (!clientId) {
@@ -246,12 +307,18 @@
       throw err;
     }
 
+    const calendarName = (options && options.calendarName !== undefined)
+      ? String(options.calendarName).trim()
+      : getSavedCalendarName();
+
     const events = buildEvents(groups, options);
     if (events.length === 0) {
       throw new Error('Không có buổi học nào để thêm vào lịch.');
     }
 
     const accessToken = await requestAccessToken(clientId);
+    const calendarId = await ensureCalendar(accessToken, calendarName);
+    const eventsUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
 
     let created = 0;
     for (let i = 0; i < events.length; i++) {
@@ -279,7 +346,7 @@
         body.recurrence = ev.recurrence;
       }
 
-      const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+      const res = await fetch(eventsUrl, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -302,7 +369,7 @@
       created++;
     }
 
-    return { created, total: events.length };
+    return { created, total: events.length, calendarName: calendarName || 'primary' };
   }
 
   function escapeIcsText(s) {
@@ -320,6 +387,10 @@
       throw new Error('Không có buổi học nào để xuất file .ics.');
     }
 
+    const calendarName = (options && options.calendarName !== undefined)
+      ? String(options.calendarName).trim() || DEFAULT_CALENDAR_NAME
+      : getSavedCalendarName();
+
     const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const lines = [
       'BEGIN:VCALENDAR',
@@ -327,6 +398,8 @@
       'PRODID:-//BK Schedule Optimizer//HCMUT//VI',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
+      `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
+      `X-WR-TIMEZONE:${TIMEZONE}`,
     ];
 
     events.forEach((ev, idx) => {
@@ -351,16 +424,17 @@
 
     lines.push('END:VCALENDAR');
 
+    const safeCalSlug = calendarName.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'bk';
     const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'bk-lich-hoc.ics';
+    a.download = `${safeCalSlug}-lich-hoc.ics`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    return events.length;
+    return { count: events.length, fileName: `${safeCalSlug}-lich-hoc.ics` };
   }
 
   global.BKGoogleCalendar = {
@@ -368,6 +442,8 @@
     setClientId,
     getSavedStartDate,
     saveStartDate,
+    getSavedCalendarName,
+    saveCalendarName,
     buildEvents,
     syncToGoogleCalendar,
     downloadIcs,

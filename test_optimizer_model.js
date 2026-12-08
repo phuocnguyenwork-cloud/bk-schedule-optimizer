@@ -51,6 +51,7 @@ const CONFLICTING_PAIRS = [
   ['critFewestDays', 'critMostDays'],
   ['critEarlyWeek', 'critLateWeek'],
   ['critMorning', 'critAfternoon'],
+  ['critMinBreak', 'critMinBreakAtLeast'],
 ];
 
 CONFLICTING_PAIRS.forEach(([a, b]) => {
@@ -65,5 +66,70 @@ CONFLICTING_PAIRS.forEach(([a, b]) => {
     process.exit(1);
   }
 });
+
+// Test 4: scoreMinBreak vs scoreMinBreakAtLeast and solveSchedule
+const breakGroupsContiguous = [
+  { courseCode: 'C1', groupCode: 'L01', schedules: [{ dayOfWeek: 2, periods: [2, 3], weekMask: 1 }] },
+  { courseCode: 'C2', groupCode: 'L01', schedules: [{ dayOfWeek: 2, periods: [4, 5], weekMask: 1 }] },
+];
+const breakGroupsGap2 = [
+  { courseCode: 'C1', groupCode: 'L01', schedules: [{ dayOfWeek: 2, periods: [2, 3], weekMask: 1 }] },
+  { courseCode: 'C2', groupCode: 'L02', schedules: [{ dayOfWeek: 2, periods: [6, 7], weekMask: 1 }] },
+];
+
+const sMinContig = BKOptimizerModel.scoreMinBreak(breakGroupsContiguous);
+const sMinGap2 = BKOptimizerModel.scoreMinBreak(breakGroupsGap2);
+if (!(sMinContig > sMinGap2)) {
+  console.error(`❌ Expected scoreMinBreak contiguous (${sMinContig}) > gap2 (${sMinGap2})`);
+  process.exit(1);
+}
+console.log(`✅ scoreMinBreak: contiguous=${sMinContig} > gap2=${sMinGap2}`);
+
+const sAtLeast2Contig = BKOptimizerModel.scoreMinBreakAtLeast(breakGroupsContiguous, 2);
+const sAtLeast2Gap2 = BKOptimizerModel.scoreMinBreakAtLeast(breakGroupsGap2, 2);
+if (!(sAtLeast2Gap2 > sAtLeast2Contig && sAtLeast2Gap2 === 0 && sAtLeast2Contig === -100)) {
+  console.error(`❌ Unexpected scoreMinBreakAtLeast values: gap2=${sAtLeast2Gap2}, contiguous=${sAtLeast2Contig}`);
+  process.exit(1);
+}
+console.log(`✅ scoreMinBreakAtLeast(2): gap2=${sAtLeast2Gap2} > contiguous=${sAtLeast2Contig}`);
+
+const evalThreshold = BKOptimizerModel.evaluateSchedule(breakGroupsContiguous, { critMinBreakAtLeast: 2 });
+if (evalThreshold.breakdown.critMinBreakAtLeast !== -100) {
+  console.error(`❌ Expected evaluateSchedule breakdown.critMinBreakAtLeast === -100, got ${evalThreshold.breakdown.critMinBreakAtLeast}`);
+  process.exit(1);
+}
+console.log(`✅ evaluateSchedule threshold parameter applied cleanly (breakdown=${evalThreshold.breakdown.critMinBreakAtLeast})`);
+
+const twoCourseBreakTest = [
+  {
+    code: 'C1',
+    name: 'Mon 1',
+    credits: 3,
+    classGroups: [
+      { groupCode: 'L01', schedules: [{ dayOfWeek: 2, periods: [2, 3], weeks: [1] }] },
+    ],
+  },
+  {
+    code: 'C2',
+    name: 'Mon 2',
+    credits: 3,
+    classGroups: [
+      { groupCode: 'L01', schedules: [{ dayOfWeek: 2, periods: [4, 5], weeks: [1] }] },
+      { groupCode: 'L02', schedules: [{ dayOfWeek: 2, periods: [6, 7], weeks: [1] }] },
+    ],
+  },
+];
+
+const solveShort = BKOptimizerModel.solveSchedule(twoCourseBreakTest, { critMinBreak: true });
+const solveAtLeast2 = BKOptimizerModel.solveSchedule(twoCourseBreakTest, { critMinBreakAtLeast: 2 });
+if (solveShort.results.length === 0 || solveShort.results[0].groups[1].groupCode !== 'L01') {
+  console.error('❌ solveSchedule with critMinBreak should pick contiguous C2 L01');
+  process.exit(1);
+}
+if (solveAtLeast2.results.length === 0 || solveAtLeast2.results[0].groups[1].groupCode !== 'L02') {
+  console.error('❌ solveSchedule with critMinBreakAtLeast: 2 should pick C2 L02 (gap 2)');
+  process.exit(1);
+}
+console.log('✅ solveSchedule selects L01 for critMinBreak and L02 for critMinBreakAtLeast=2');
 
 console.log('\n🎉 ALL OPTIMIZER & CONFLICT TESTS PASSED!');

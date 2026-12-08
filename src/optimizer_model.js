@@ -549,6 +549,100 @@
     return calculateGapPenaltyForCategory(selectedGroups, false);
   }
 
+  /**
+   * Hàm phụ trợ: Lấy danh sách khoảng trống (số tiết nghỉ) giữa các ca học liên tiếp
+   * trong cùng một ngày (có xét trùng tuần học nếu có weekMask) trên toàn bộ môn.
+   *
+   * @param {Object[]} selectedGroups
+   * @returns {number[]} Mảng các khoảng trống (số tiết nghỉ >= 0)
+   */
+  function getSameDayConsecutiveGaps(selectedGroups) {
+    const dayMap = {};
+
+    for (let i = 0; i < selectedGroups.length; i++) {
+      const g = selectedGroups[i];
+      for (let j = 0; j < g.schedules.length; j++) {
+        const s = g.schedules[j];
+        if (!s.periods || s.periods.length === 0) continue;
+
+        if (!dayMap[s.dayOfWeek]) dayMap[s.dayOfWeek] = [];
+        dayMap[s.dayOfWeek].push({
+          minPeriod: Math.min(...s.periods),
+          maxPeriod: Math.max(...s.periods),
+          weekMask: s.weekMask || 0,
+        });
+      }
+    }
+
+    const gaps = [];
+    for (const d in dayMap) {
+      const sessions = dayMap[d];
+      if (sessions.length < 2) continue;
+
+      sessions.sort((a, b) => a.minPeriod - b.minPeriod);
+
+      for (let i = 0; i < sessions.length; i++) {
+        const cur = sessions[i];
+        // Tìm ca kế tiếp thực sự có chung tuần học (hoặc cả hai chưa gắn weekMask)
+        for (let k = i + 1; k < sessions.length; k++) {
+          const next = sessions[k];
+          const sharesWeek = (cur.weekMask === 0 || next.weekMask === 0)
+            ? true
+            : (cur.weekMask & next.weekMask) !== 0;
+          if (!sharesWeek) continue;
+
+          const gap = next.minPeriod - cur.maxPeriod - 1;
+          if (gap >= 0) {
+            gaps.push(gap);
+          }
+          break;
+        }
+      }
+    }
+
+    return gaps;
+  }
+
+  /**
+   * Tiêu chí 9: Thời gian nghỉ giữa 2 môn ngắn nhất.
+   * Ưu tiên các ca học trong cùng ngày liền kề hoặc ít tiết trống nhất.
+   *
+   * @param {Object[]} selectedGroups
+   * @returns {number}
+   */
+  function scoreMinBreak(selectedGroups) {
+    const gaps = getSameDayConsecutiveGaps(selectedGroups);
+    let score = 0;
+    for (let i = 0; i < gaps.length; i++) {
+      if (gaps[i] === 0) {
+        score += 10;
+      } else {
+        score -= gaps[i] * 5;
+      }
+    }
+    return score;
+  }
+
+  /**
+   * Tiêu chí 10: Thời gian nghỉ giữa 2 môn ít nhất N tiết.
+   * Phạt nặng các khoảng nghỉ ngắn hơn số tiết yêu cầu để ưu tiên lịch đáp ứng đủ thời gian nghỉ.
+   *
+   * @param {Object[]} selectedGroups
+   * @param {number} [minBreakPeriods=1]
+   * @returns {number}
+   */
+  function scoreMinBreakAtLeast(selectedGroups, minBreakPeriods = 1) {
+    const required = Math.max(1, Number(minBreakPeriods) || 1);
+    const gaps = getSameDayConsecutiveGaps(selectedGroups);
+    let score = 0;
+    for (let i = 0; i < gaps.length; i++) {
+      if (gaps[i] < required) {
+        score -= (required - gaps[i]) * 50;
+      }
+    }
+    return score;
+  }
+
   // ──────────────────────────────────────────────
   // 4. COMPOSITE SCORING (TỔNG HỢP ĐIỂM)
   // ──────────────────────────────────────────────
@@ -565,6 +659,13 @@
     critAfternoon: scoreAfternoon,
     critClose: scoreCloseMajorCourses,
     critFar: scoreCloseNonMajorCourses,
+    critMinBreak: scoreMinBreak,
+    critMinBreakAtLeast: scoreMinBreakAtLeast,
+  };
+
+  /** Các tiêu chí nhận giá trị cấu hình (threshold) thay vì trọng số nhân */
+  const THRESHOLD_CRITERIA = {
+    critMinBreakAtLeast: true,
   };
 
   /**
@@ -580,9 +681,12 @@
 
     for (const critKey in SCORING_FUNCTIONS) {
       if (activeCriteria && activeCriteria[critKey]) {
-        const weight = typeof activeCriteria[critKey] === 'number' ? activeCriteria[critKey] : 1;
+        const param = activeCriteria[critKey];
         const scoreFn = SCORING_FUNCTIONS[critKey];
-        const rawScore = scoreFn(selectedGroups);
+        const rawScore = scoreFn(selectedGroups, param);
+        const weight = THRESHOLD_CRITERIA[critKey]
+          ? 1
+          : (typeof param === 'number' ? param : 1);
         const weightedScore = rawScore * weight;
 
         breakdown[critKey] = weightedScore;
@@ -790,6 +894,8 @@
     scoreAfternoon,
     scoreCloseMajorCourses,
     scoreCloseNonMajorCourses,
+    scoreMinBreak,
+    scoreMinBreakAtLeast,
 
     // Composite evaluation
     evaluateSchedule,

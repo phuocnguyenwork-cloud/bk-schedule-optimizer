@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
           rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=18">
+    <link rel="stylesheet" href="style.css?v=19">
     <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('BK_THEME') || 'light');</script>
   </head>
   <body>
@@ -195,6 +195,27 @@ A01_A01	40/40	V	A01	..."
               <input type="checkbox" id="critFar">
               Các môn không ngành gần nhau
             </label>
+            <label class="criteria-checkbox">
+              <input type="checkbox" id="critMinBreak">
+              Thời gian nghỉ giữa 2 môn ngắn nhất
+            </label>
+            <div class="criteria-checkbox criteria-checkbox--with-input">
+              <label class="criteria-checkbox__label">
+                <input type="checkbox" id="critMinBreakAtLeast">
+                Thời gian nghỉ giữa 2 môn ít nhất:
+              </label>
+              <span class="criteria-input-wrap">
+                <input type="number"
+                       id="critMinBreakValue"
+                       class="criteria-number-input"
+                       min="1"
+                       max="10"
+                       step="1"
+                       value="1"
+                       aria-label="Số tiết nghỉ tối thiểu giữa 2 môn">
+                <span class="criteria-unit">tiết</span>
+              </span>
+            </div>
           </div>
           <div class="optimize-actions">
             <button class="btn btn--primary" id="btnOptimize" style="width: 100%;">
@@ -224,8 +245,13 @@ A01_A01	40/40	V	A01	..."
 
         <div class="gcal-modal__body">
           <div class="gcal-field">
+            <label for="gcalCalendarName">Tên bộ lịch trên Google Lịch</label>
+            <input type="text" id="gcalCalendarName" class="mybk-input" value="HK262" placeholder="HK262" autocomplete="off">
+          </div>
+
+          <div class="gcal-field">
             <label for="gcalStartDate">Ngày Thứ 2 của Tuần 1 (bắt đầu học kỳ)</label>
-            <input type="date" id="gcalStartDate" class="mybk-input">
+            <input type="date" id="gcalStartDate" class="mybk-input" value="2027-01-11">
             <p class="gcal-hint">Mỗi buổi học sẽ được tạo theo đúng tuần học trong dữ liệu môn và khung giờ chuẩn HCMUT.</p>
           </div>
 
@@ -267,11 +293,11 @@ A01_A01	40/40	V	A01	..."
     </div>
 
     <script src="https://accounts.google.com/gsi/client" async defer></script>
-    <script src="src/parser.js?v=18"></script>
-    <script src="src/optimizer_model.js?v=18"></script>
-    <script src="src/google-calendar.js?v=18"></script>
-    <script src="src/app.js?v=18"></script>
-    <script src="src/mybk-client.js?v=18"></script>
-    <script src="src/mybk-import.js?v=18"></script>
+    <script src="src/parser.js?v=19"></script>
+    <script src="src/optimizer_model.js?v=19"></script>
+    <script src="src/google-calendar.js?v=19"></script>
+    <script src="src/app.js?v=19"></script>
+    <script src="src/mybk-client.js?v=19"></script>
+    <script src="src/mybk-import.js?v=19"></script>
   </body>
 </html>

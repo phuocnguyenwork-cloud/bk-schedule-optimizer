@@ -66,10 +66,15 @@ const StateManager = (() => {
     try {
       const criteria = {};
       ['critFewestDays', 'critMostDays', 'critEarlyWeek', 'critLateWeek',
-        'critMorning', 'critAfternoon', 'critClose', 'critFar'].forEach(id => {
+        'critMorning', 'critAfternoon', 'critClose', 'critFar',
+        'critMinBreak', 'critMinBreakAtLeast'].forEach(id => {
           const el = document.getElementById(id);
           if (el) criteria[id] = el.checked;
         });
+      const $minBreakVal = document.getElementById('critMinBreakValue');
+      if ($minBreakVal) {
+        criteria.critMinBreakValue = $minBreakVal.value;
+      }
 
       // Lưu trạng thái filter nhóm lớp
       const filters = {};
@@ -232,6 +237,7 @@ const CONFLICTING_CRITERIA_PAIRS = [
   ['critFewestDays', 'critMostDays'],
   ['critEarlyWeek', 'critLateWeek'],
   ['critMorning', 'critAfternoon'],
+  ['critMinBreak', 'critMinBreakAtLeast'],
 ];
 
 CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
@@ -262,6 +268,23 @@ CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
     });
   }
 });
+
+// Khi người dùng nhập số tiết nghỉ tối thiểu → tự bật lựa chọn tương ứng và tắt lựa chọn đối kháng
+const $critMinBreakValue = document.getElementById('critMinBreakValue');
+if ($critMinBreakValue) {
+  $critMinBreakValue.addEventListener('input', () => {
+    const elAtLeast = document.getElementById('critMinBreakAtLeast');
+    const elShort = document.getElementById('critMinBreak');
+    if (elAtLeast && !elAtLeast.checked) elAtLeast.checked = true;
+    if (elShort && elShort.checked) elShort.checked = false;
+    StateManager.save();
+  });
+  $critMinBreakValue.addEventListener('change', () => {
+    const n = Math.max(1, Math.min(10, parseInt($critMinBreakValue.value, 10) || 1));
+    $critMinBreakValue.value = String(n);
+    StateManager.save();
+  });
+}
 
 // Allow Ctrl+Enter to parse
 $input.addEventListener('keydown', (e) => {
@@ -785,40 +808,50 @@ if ($btnOptimize) {
   $btnOptimize.addEventListener('click', handleOptimize);
 }
 
+const CRITERIA_CHECKBOX_IDS = [
+  'critFewestDays', 'critMostDays', 'critEarlyWeek', 'critLateWeek',
+  'critMorning', 'critAfternoon', 'critClose', 'critFar',
+  'critMinBreak', 'critMinBreakAtLeast'
+];
+
+function getMinBreakInputValue() {
+  const el = document.getElementById('critMinBreakValue');
+  const parsed = el ? parseInt(el.value, 10) : 1;
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.min(10, parsed) : 1;
+}
+
+function collectActiveCriteriaFromUI() {
+  const map = {};
+  for (const id of CRITERIA_CHECKBOX_IDS) {
+    const el = document.getElementById(id);
+    if (el && el.checked) {
+      map[id] = id === 'critMinBreakAtLeast' ? getMinBreakInputValue() : 1;
+    }
+  }
+  return map;
+}
+
 function handleOptimize() {
   if (allCourses.length === 0) {
     showToast('Vui lòng thêm ít nhất 1 môn học trước khi tối ưu!', true);
     return;
   }
 
-  // Thu thập tiêu chí đã chọn
-  const criteriaIds = [
-    'critFewestDays', 'critMostDays', 'critEarlyWeek', 'critLateWeek',
-    'critMorning', 'critAfternoon', 'critClose', 'critFar'
-  ];
-  const activeCriteria = {};
-  let hasCriteria = false;
-  for (const id of criteriaIds) {
-    const el = document.getElementById(id);
-    if (el && el.checked) {
-      activeCriteria[id] = 1;
-      hasCriteria = true;
+  // Đảm bảo không kích hoạt đồng thời các tiêu chí đối kháng trước khi thu thập
+  CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
+    const elA = document.getElementById(idA);
+    const elB = document.getElementById(idB);
+    if (elA && elB && elA.checked && elB.checked) {
+      elB.checked = false;
     }
-  }
+  });
 
-  if (!hasCriteria) {
+  // Thu thập tiêu chí đã chọn
+  const activeCriteria = collectActiveCriteriaFromUI();
+  if (Object.keys(activeCriteria).length === 0) {
     showToast('Vui lòng chọn ít nhất 1 tiêu chí tối ưu!', true);
     return;
   }
-
-  // Đảm bảo không kích hoạt đồng thời các tiêu chí đối kháng
-  CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
-    if (activeCriteria[idA] && activeCriteria[idB]) {
-      delete activeCriteria[idB];
-      const elB = document.getElementById(idB);
-      if (elB) elB.checked = false;
-    }
-  });
 
   // Disable nút trong lúc chạy
   $btnOptimize.disabled = true;
@@ -888,15 +921,7 @@ let activeResultIndex = 0;
 let activePickerCourseCode = null;
 
 function getActiveCriteriaMap() {
-  const criteriaIds = [
-    'critFewestDays', 'critMostDays', 'critEarlyWeek', 'critLateWeek',
-    'critMorning', 'critAfternoon', 'critClose', 'critFar'
-  ];
-  const map = {};
-  for (const id of criteriaIds) {
-    const el = document.getElementById(id);
-    if (el && el.checked) map[id] = 1;
-  }
+  const map = collectActiveCriteriaFromUI();
   return Object.keys(map).length > 0 ? map : (window._lastActiveCriteria || {});
 }
 
@@ -1402,9 +1427,14 @@ function clearAllCourses() {
 
     // Khôi phục tiêu chí đã chọn
     if (criteria) {
-      Object.entries(criteria).forEach(([id, checked]) => {
+      Object.entries(criteria).forEach(([id, val]) => {
         const el = document.getElementById(id);
-        if (el) el.checked = checked;
+        if (!el) return;
+        if (id === 'critMinBreakValue') {
+          el.value = String(val || '1');
+        } else {
+          el.checked = !!val;
+        }
       });
 
       // Đảm bảo tính đối kháng (loại trừ lẫn nhau) sau khi khôi phục cache
@@ -1495,6 +1525,7 @@ function openGoogleCalendarModal(idx) {
   gcalModalResultIndex = typeof idx === 'number' ? idx : activeResultIndex;
   const $modal = document.getElementById('gcalModal');
   const $sub = document.getElementById('gcalModalSub');
+  const $calName = document.getElementById('gcalCalendarName');
   const $startDate = document.getElementById('gcalStartDate');
   const $clientInput = document.getElementById('gcalClientIdInput');
   const $clientWrap = document.getElementById('gcalClientIdWrap');
@@ -1504,6 +1535,7 @@ function openGoogleCalendarModal(idx) {
 
   const clientId = window.BKGoogleCalendar.getClientId();
   if ($sub) $sub.textContent = `Phương án #${result.rank} • ${result.groups.length} môn học`;
+  if ($calName) $calName.value = window.BKGoogleCalendar.getSavedCalendarName();
   if ($startDate) $startDate.value = window.BKGoogleCalendar.getSavedStartDate();
   if ($clientInput) $clientInput.value = clientId;
   if ($clientWrap) $clientWrap.hidden = !!clientId;
@@ -1530,6 +1562,7 @@ function closeGoogleCalendarModal() {
   const $btnToggleClient = document.getElementById('btnGcalToggleClient');
   const $clientWrap = document.getElementById('gcalClientIdWrap');
   const $clientInput = document.getElementById('gcalClientIdInput');
+  const $calName = document.getElementById('gcalCalendarName');
   const $startDate = document.getElementById('gcalStartDate');
   const $reminder = document.getElementById('gcalReminder');
   const $status = document.getElementById('gcalStatus');
@@ -1557,6 +1590,7 @@ function closeGoogleCalendarModal() {
       const result = results && results[gcalModalResultIndex];
       if (!result || !window.BKGoogleCalendar) return;
 
+      const calendarName = $calName ? $calName.value.trim() : 'HK262';
       const startDate = $startDate ? $startDate.value : '';
       const useReminder = $reminder ? $reminder.checked : true;
       const typedClientId = $clientInput ? $clientInput.value.trim() : '';
@@ -1564,6 +1598,7 @@ function closeGoogleCalendarModal() {
       if (typedClientId) {
         window.BKGoogleCalendar.setClientId(typedClientId);
       }
+      window.BKGoogleCalendar.saveCalendarName(calendarName);
       window.BKGoogleCalendar.saveStartDate(startDate);
 
       $btnSync.disabled = true;
@@ -1572,15 +1607,15 @@ function closeGoogleCalendarModal() {
       try {
         const res = await window.BKGoogleCalendar.syncToGoogleCalendar(
           result.groups,
-          { startDate, useReminder, clientId: typedClientId || window.BKGoogleCalendar.getClientId() },
-          (done, total) => setGcalStatus(`⏳ Đang thêm ${done}/${total} buổi học vào Google Lịch...`, 'busy')
+          { calendarName, startDate, useReminder, clientId: typedClientId || window.BKGoogleCalendar.getClientId() },
+          (done, total) => setGcalStatus(`⏳ Đang thêm ${done}/${total} buổi học vào bộ lịch ${escapeHtml(calendarName || 'HK262')}...`, 'busy')
         );
         setGcalStatus(
-          `✅ Đã thêm thành công <strong>${res.created}</strong> chuỗi buổi học vào Google Lịch! ` +
+          `✅ Đã thêm thành công <strong>${res.created}</strong> chuỗi buổi học vào bộ lịch <strong>${escapeHtml(res.calendarName)}</strong>! ` +
           `<a href="https://calendar.google.com" target="_blank" rel="noopener">Mở Google Calendar ↗</a>`,
           'ok'
         );
-        showToast(`✅ Đã thêm ${res.created} buổi học vào Google Lịch!`);
+        showToast(`✅ Đã thêm ${res.created} buổi học vào bộ lịch ${res.calendarName}!`);
       } catch (err) {
         if (err && err.code === 'MISSING_CLIENT_ID') {
           if ($clientWrap) $clientWrap.hidden = false;
@@ -1604,17 +1639,19 @@ function closeGoogleCalendarModal() {
       const result = results && results[gcalModalResultIndex];
       if (!result || !window.BKGoogleCalendar) return;
 
+      const calendarName = $calName ? $calName.value.trim() : 'HK262';
       const startDate = $startDate ? $startDate.value : '';
       const useReminder = $reminder ? $reminder.checked : true;
+      window.BKGoogleCalendar.saveCalendarName(calendarName);
       window.BKGoogleCalendar.saveStartDate(startDate);
 
       try {
-        const count = window.BKGoogleCalendar.downloadIcs(result.groups, { startDate, useReminder });
+        const res = window.BKGoogleCalendar.downloadIcs(result.groups, { calendarName, startDate, useReminder });
         setGcalStatus(
-          `✅ Đã tải file <code>bk-lich-hoc.ics</code> (${count} buổi học). Bạn có thể mở file hoặc nhập vào Google Calendar → Cài đặt → Nhập & xuất.`,
+          `✅ Đã tải file <code>${escapeHtml(res.fileName)}</code> (${res.count} buổi học). Bạn có thể mở file hoặc nhập vào Google Calendar → Cài đặt → Nhập & xuất.`,
           'ok'
         );
-        showToast(`✅ Đã tải file bk-lich-hoc.ics (${count} buổi học)!`);
+        showToast(`✅ Đã tải file ${res.fileName} (${res.count} buổi học)!`);
       } catch (err) {
         setGcalStatus(`❌ ${escapeHtml(err.message || String(err))}`, 'err');
       }
