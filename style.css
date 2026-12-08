@@ -1123,6 +1123,119 @@ textarea {
   text-overflow: ellipsis;
 }
 
+.timetable-block__type {
+  width: fit-content;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.practice-week-view {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.practice-week-view__head,
+.practice-week-view__schedule-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.practice-week-view__title,
+.practice-week-view__schedule-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.practice-week-view__hint,
+.practice-week-view__courses {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.practice-week-view__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.practice-week-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 88px;
+  max-width: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.practice-week-tab:hover,
+.practice-week-tab--active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
+}
+
+.practice-week-tab__week {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.practice-week-tab__courses {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.practice-week-view__schedule {
+  margin-top: 14px;
+}
+
+.practice-week-view__schedule-head {
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.practice-week-view__schedule-title {
+  font-size: 13px;
+}
+
+.practice-week-view__schedule-head .practice-week-view__courses {
+  margin: 0;
+  text-align: right;
+}
+
+.practice-week-view__table {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-table);
+  background-color: var(--bg-card);
+}
+
 /* ═══ Interactive Group Picker ═══ */
 
 #optimizeGroupPicker {

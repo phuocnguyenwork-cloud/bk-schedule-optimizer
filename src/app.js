@@ -1003,6 +1003,9 @@ function handleOptimize() {
 /** @type {number|null} Index of currently selected schedule result */
 let activeResultIndex = 0;
 
+/** @type {number|null} Week currently shown in the practice-session timetable */
+let activePracticeWeek = null;
+
 /** @type {string|null} Course code currently open in optimize group-switcher */
 let activePickerCourseCode = null;
 
@@ -1042,6 +1045,7 @@ function renderOptimizeResults(solverResult) {
 
   const { results, stats } = solverResult;
   activePickerCourseCode = null;
+  activePracticeWeek = null;
 
   if (results.length === 0) {
     $optimizeResult.innerHTML = `
@@ -1080,6 +1084,7 @@ function renderOptimizeResults(solverResult) {
     </div>
     <div id="optimizeResultDetail">
       <div class="timetable-wrap" id="optimizeTimetableWrap"></div>
+      <div id="practiceWeekViewer"></div>
       <div id="optimizeGroupPicker" hidden></div>
       <div class="selected-groups-section" id="optimizeSelectedGroups"></div>
     </div>
@@ -1099,6 +1104,7 @@ function renderOptimizeResults(solverResult) {
 function selectResult(idx) {
   activeResultIndex = idx;
   activePickerCourseCode = null;
+  activePracticeWeek = null;
 
   // Update tab active state
   const tabs = document.querySelectorAll('.result-tab');
@@ -1125,6 +1131,7 @@ function renderResultDetail(idx) {
   const result = results[idx];
   const $header = document.getElementById('optimizeResultHeader');
   const $timetableWrap = document.getElementById('optimizeTimetableWrap');
+  const $practiceWeekViewer = document.getElementById('practiceWeekViewer');
   if (!$header || !$timetableWrap) return;
 
   const courseOrderMap = {};
@@ -1168,6 +1175,9 @@ function renderResultDetail(idx) {
   `;
 
   $timetableWrap.innerHTML = timetableHtml;
+  if ($practiceWeekViewer) {
+    $practiceWeekViewer.innerHTML = renderPracticeWeekViewer(result.groups);
+  }
 
   const $selectedGroups = document.getElementById('optimizeSelectedGroups');
   if ($selectedGroups) {
@@ -1408,11 +1418,106 @@ function splitContiguousPeriods(periods) {
 }
 
 /**
+ * MyBK ghi buổi thực hành dưới dạng buổi 5 tiết bổ sung trong nhóm lớp;
+ * một số nguồn còn có cờ BT/TN rõ ràng.
+ */
+function isPracticeSession(group, schedule) {
+  const periods = Array.isArray(schedule.periods) ? [...new Set(schedule.periods)] : [];
+  if (periods.length !== 5) return false;
+
+  const hasPracticeFlag = Boolean(String(schedule.practiceFlag || '').trim());
+  const hasAnotherWeeklySession = (group.schedules || []).length > 1;
+  return hasPracticeFlag || hasAnotherWeeklySession;
+}
+
+function getPracticeWeekData(groups) {
+  const coursesByWeek = new Map();
+
+  (groups || []).forEach((group) => {
+    (group.schedules || []).forEach((schedule) => {
+      if (!isPracticeSession(group, schedule)) return;
+
+      (schedule.weeks || []).forEach((week) => {
+        const weekNumber = Number(week);
+        if (!Number.isInteger(weekNumber) || weekNumber < 1) return;
+        if (!coursesByWeek.has(weekNumber)) coursesByWeek.set(weekNumber, new Set());
+        coursesByWeek.get(weekNumber).add(group.courseCode);
+      });
+    });
+  });
+
+  return [...coursesByWeek.entries()]
+    .sort(([weekA], [weekB]) => weekA - weekB)
+    .map(([week, courseCodes]) => ({
+      week,
+      courseCodes: [...courseCodes].sort((a, b) => a.localeCompare(b)),
+    }));
+}
+
+function renderPracticeWeekViewer(groups) {
+  const weeks = getPracticeWeekData(groups);
+  if (weeks.length === 0) {
+    activePracticeWeek = null;
+    return '';
+  }
+
+  if (!weeks.some((item) => item.week === activePracticeWeek)) {
+    activePracticeWeek = weeks[0].week;
+  }
+  const selectedWeek = activePracticeWeek;
+  const selectedInfo = weeks.find((item) => item.week === selectedWeek);
+
+  const weekButtons = weeks.map((item) => {
+    const isActive = item.week === selectedWeek;
+    return `
+      <button type="button"
+              class="practice-week-tab ${isActive ? 'practice-week-tab--active' : ''}"
+              onclick="selectPracticeWeek(${item.week})"
+              aria-pressed="${isActive}">
+        <span class="practice-week-tab__week">Tuần ${item.week}</span>
+        <span class="practice-week-tab__courses">${item.courseCodes.map(escapeHtml).join(' · ')}</span>
+      </button>
+    `;
+  }).join('');
+
+  return `
+    <section class="practice-week-view" aria-labelledby="practiceWeekTitle">
+      <div class="practice-week-view__head">
+        <div>
+          <h4 class="practice-week-view__title" id="practiceWeekTitle">Tuần có thí nghiệm / bài tập</h4>
+          <p class="practice-week-view__hint">Chọn một tuần để xem đầy đủ các buổi học diễn ra trong tuần đó.</p>
+        </div>
+      </div>
+      <div class="practice-week-view__tabs" aria-label="Các tuần có buổi thực hành 5 tiết">
+        ${weekButtons}
+      </div>
+      <div class="practice-week-view__schedule">
+        <div class="practice-week-view__schedule-head">
+          <h5 class="practice-week-view__schedule-title">Thời khóa biểu tuần ${selectedWeek}</h5>
+          <span class="practice-week-view__courses">Có buổi 5 tiết: ${selectedInfo.courseCodes.map(escapeHtml).join(' · ')}</span>
+        </div>
+        <div class="practice-week-view__table timetable-wrap">
+          ${renderTimetableGrid(groups, { week: selectedWeek })}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function selectPracticeWeek(week) {
+  const weekNumber = Number(week);
+  if (!Number.isInteger(weekNumber) || weekNumber < 1) return;
+  activePracticeWeek = weekNumber;
+  renderResultDetail(activeResultIndex);
+}
+
+/**
  * Render lưới thời khóa biểu (Timetable Grid) từ danh sách nhóm lớp.
  * Gộp các tiết liên tiếp cùng buổi thành một khối duy nhất (rowspan).
  * Cột: Tiết + Thứ 2 → CN (7 cột). Hàng: Tiết 1 → 12/maxPeriod.
  */
-function renderTimetableGrid(groups) {
+function renderTimetableGrid(groups, options = {}) {
+  const selectedWeek = Number.isInteger(options.week) ? options.week : null;
   let maxPeriod = 12;
   const blocks = {};   // key: "day_startPeriod" -> block object with span
   const occupied = {}; // key: "day_period" -> true
@@ -1427,7 +1532,15 @@ function renderTimetableGrid(groups) {
     }
     const colorVar = getCourseColorVar(g.courseCode, courseOrderMap[g.courseCode]);
 
-    for (const s of g.schedules) {
+    for (const s of (g.schedules || [])) {
+      if (selectedWeek !== null) {
+        const weeks = Array.isArray(s.weeks) ? s.weeks : [];
+        if (weeks.length > 0 && !weeks.includes(selectedWeek)) continue;
+      }
+
+      const practiceLabel = selectedWeek !== null && isPracticeSession(g, s)
+        ? (String(s.practiceFlag || '').trim() || 'BT/TN · 5 tiết')
+        : '';
       const runs = splitContiguousPeriods(s.periods);
       for (const run of runs) {
         const startP = run[0];
@@ -1453,6 +1566,7 @@ function renderTimetableGrid(groups) {
             groupCode: g.groupCode,
             room: s.room || '',
             campus: s.campus || '',
+            practiceLabel,
             colorVar,
             span: endP - startP + 1,
           };
@@ -1467,6 +1581,7 @@ function renderTimetableGrid(groups) {
                 groupCode: g.groupCode,
                 room: s.room || '',
                 campus: s.campus || '',
+                practiceLabel,
                 colorVar,
                 span: 1,
               };
@@ -1510,6 +1625,7 @@ function renderTimetableGrid(groups) {
                style="--c-color: ${block.colorVar}">
             <div class="timetable-block__code">${escapeHtml(block.courseCode)}</div>
             <div class="timetable-block__group">${escapeHtml(block.groupCode)}</div>
+            ${block.practiceLabel ? `<div class="timetable-block__type">${escapeHtml(block.practiceLabel)}</div>` : ''}
             ${locStr ? `<div class="timetable-block__loc">${locStr}</div>` : ''}
           </div>
         </td>`;

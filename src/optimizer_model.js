@@ -110,6 +110,7 @@
           weekMask: weeksToBitmask(sched.weeks),       // Bitmask tuần
           periods: sched.periods || [],
           weeks: sched.weeks || [],
+          practiceFlag: sched.practiceFlag || '',
           room: sched.room || '',
           campus: sched.campus || '',
         };
