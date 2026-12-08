@@ -11,7 +11,7 @@
   const CALENDAR_NAME_KEY = 'BK_GCAL_NAME_HK262';
   const DEFAULT_START_DATE = '2027-01-11';
   const DEFAULT_CALENDAR_NAME = 'HK262';
-  const DEFAULT_GOOGLE_CLIENT_ID = '';
+  const DEFAULT_GOOGLE_CLIENT_ID = '137986997878-4oaqojac081m2ut87eel579mu4bboak0.apps.googleusercontent.com';
   const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
   const TIMEZONE = 'Asia/Ho_Chi_Minh';
 
