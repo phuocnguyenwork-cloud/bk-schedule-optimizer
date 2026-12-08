@@ -12,35 +12,83 @@ const ENABLE_GOOGLE_CALENDAR = false;
 const ThemeManager = (() => {
   const KEY = 'BK_THEME';
   const ROOT = document.documentElement;
+  const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function getSystemTheme() {
+    return mediaQuery && mediaQuery.matches ? 'dark' : 'light';
+  }
+
+  function syncUI(theme) {
+    const $toggle = document.getElementById('btnThemeToggle');
+    if (!$toggle) return;
+    $toggle.querySelectorAll('[data-theme-target]').forEach((btn) => {
+      const isMatch = btn.getAttribute('data-theme-target') === theme;
+      btn.classList.toggle('is-active', isMatch);
+      btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+    });
+  }
 
   /** Áp dụng theme lên <html> element */
   function apply(theme) {
-    ROOT.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+    const resolved = theme === 'dark' ? 'dark' : 'light';
+    ROOT.setAttribute('data-theme', resolved);
+    syncUI(resolved);
   }
 
   /** Lấy theme hiện tại */
   function current() {
-    return ROOT.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    return ROOT.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
   }
 
-  /** Khởi tạo từ localStorage */
+  /** Đặt và ghi nhớ lựa chọn theme của người dùng */
+  function set(theme) {
+    const resolved = theme === 'dark' ? 'dark' : 'light';
+    apply(resolved);
+    localStorage.setItem(KEY, resolved);
+  }
+
+  /** Khởi tạo từ localStorage hoặc cài đặt hệ điều hành */
   function init() {
-    const saved = localStorage.getItem(KEY) || 'light';
-    apply(saved);
+    const saved = localStorage.getItem(KEY);
+    apply(saved || getSystemTheme());
+    if (mediaQuery) {
+      const onSystemChange = (e) => {
+        if (!localStorage.getItem(KEY)) {
+          apply(e.matches ? 'dark' : 'light');
+        }
+      };
+      if (typeof mediaQuery.addEventListener === 'function') {
+        mediaQuery.addEventListener('change', onSystemChange);
+      } else if (typeof mediaQuery.addListener === 'function') {
+        mediaQuery.addListener(onSystemChange);
+      }
+    }
   }
 
   /** Toggle giữa dark và light, lưu preference */
   function toggle() {
-    const next = current() === 'dark' ? 'light' : 'dark';
-    apply(next);
-    localStorage.setItem(KEY, next);
+    set(current() === 'dark' ? 'light' : 'dark');
   }
 
-  return { init, toggle, current };
+  return { init, set, toggle, current, syncUI };
 })();
 
 // Khởi tạo theme ngay lập tức (trước khi render DOM) để tránh flash
 ThemeManager.init();
+
+const COURSE_COLOR_VARS = [
+  'var(--course-0)',
+  'var(--course-1)',
+  'var(--course-2)',
+  'var(--course-3)',
+  'var(--course-4)',
+];
+
+function getCourseColorVar(courseCode, fallbackIdx = 0) {
+  const idx = allCourses.findIndex((c) => c.code === courseCode);
+  const resolved = idx !== -1 ? idx : fallbackIdx;
+  return COURSE_COLOR_VARS[((resolved % COURSE_COLOR_VARS.length) + COURSE_COLOR_VARS.length) % COURSE_COLOR_VARS.length];
+}
 
 // ──────────────────────────────────────────────
 // State
@@ -167,6 +215,9 @@ const $filterTN = document.getElementById('filterTN');
 const $optimizeSection = document.getElementById('optimizeSection');
 const $btnOptimize = document.getElementById('btnOptimize');
 const $btnThemeToggle = document.getElementById('btnThemeToggle');
+const $btnToggleManualInput = document.getElementById('btnToggleManualInput');
+const $manualInputWrap = document.getElementById('manualInputWrap');
+const $coursesCount = document.getElementById('coursesCount');
 
 // ──────────────────────────────────────────────
 // Sample Data
@@ -213,7 +264,25 @@ $btnCollapseResult.addEventListener('click', () => {
 });
 
 if ($btnThemeToggle) {
-  $btnThemeToggle.addEventListener('click', () => ThemeManager.toggle());
+  ThemeManager.syncUI(ThemeManager.current());
+  $btnThemeToggle.addEventListener('click', (e) => {
+    const targetBtn = e.target.closest('[data-theme-target]');
+    if (targetBtn) {
+      ThemeManager.set(targetBtn.getAttribute('data-theme-target'));
+    } else {
+      ThemeManager.toggle();
+    }
+  });
+}
+
+if ($btnToggleManualInput && $manualInputWrap) {
+  $btnToggleManualInput.addEventListener('click', () => {
+    const isHidden = $manualInputWrap.hidden;
+    $manualInputWrap.hidden = !isHidden;
+    $btnToggleManualInput.textContent = isHidden ? 'Đóng ô nhập' : 'Mở ô nhập';
+    $btnToggleManualInput.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    if (isHidden && $input) $input.focus();
+  });
 }
 
 if ($btnClearAllCourses) {
@@ -371,7 +440,7 @@ function handleParse() {
   }
 
   if (addedCount > 0) {
-    showToast(`✅ Đã thêm ${addedCount} môn học (${result.courses.reduce((s, c) => s + c.classGroups.length, 0)} nhóm lớp)`);
+    showToast(`Đã thêm ${addedCount} môn học (${result.courses.reduce((s, c) => s + c.classGroups.length, 0)} nhóm lớp)`);
 
     // Clear input
     $input.value = '';
@@ -400,57 +469,79 @@ function handleClear() {
 }
 
 function handleSample() {
+  if ($manualInputWrap && $manualInputWrap.hidden) {
+    $manualInputWrap.hidden = false;
+    if ($btnToggleManualInput) {
+      $btnToggleManualInput.textContent = 'Đóng ô nhập';
+      $btnToggleManualInput.setAttribute('aria-expanded', 'true');
+    }
+  }
   $input.value = SAMPLE_DATA;
   $input.classList.add('textarea--has-data');
   $btnParse.disabled = false;
   $input.focus();
-  showToast('Đã điền dữ liệu mẫu. Nhấn "Phân tích dữ liệu" để tiếp tục.');
+  showToast('Đã điền dữ liệu mẫu. Nhấn "Thêm môn" để tiếp tục.');
 }
 
 // ──────────────────────────────────────────────
 // Renderers
 // ──────────────────────────────────────────────
 
+function getCourseTypeBadge(course) {
+  if (course.allowedGroupTypes && course.allowedGroupTypes.length > 0) {
+    return course.allowedGroupTypes.join('+');
+  }
+  const types = getGroupTypesForCourse(course);
+  if (types.includes('TN')) return 'TN';
+  if (types.includes('L')) return 'L';
+  if (types.includes('CC')) return 'CC';
+  if (types.includes('A')) return 'A';
+  return types[0] || 'L';
+}
+
 function renderCoursesList() {
-  if (allCourses.length === 0) {
-    $coursesSection.style.display = 'none';
-    if ($optimizeSection) $optimizeSection.style.display = 'none';
-    return;
+  if ($coursesCount) {
+    $coursesCount.textContent = `${allCourses.length} môn`;
+  }
+  if ($btnClearAllCourses) {
+    $btnClearAllCourses.hidden = allCourses.length === 0;
   }
 
   $coursesSection.style.display = 'block';
   if ($optimizeSection) $optimizeSection.style.display = 'block';
+
+  if (allCourses.length === 0) {
+    $coursesList.innerHTML = '<div class="courses-empty">Chưa có môn học nào.</div>';
+    return;
+  }
 
   $coursesList.innerHTML = allCourses
     .map((course, idx) => {
       const isActive = idx === activeCourseIndex;
       const groupCount = course.classGroups.length;
       const availCount = course.classGroups.filter((g) => g.enrolled < g.capacity).length;
-
-      // Badge trạng thái nếu môn đã được chỉ định nhóm / bỏ qua nhóm riêng
-      const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
+      const courseColor = getCourseColorVar(course.code, idx);
+      const typeLabel = getCourseTypeBadge(course);
       const disabledCount = Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes.length : 0;
-      const groupBadgeHtml = hasCustomFilter
-        ? `<span class="course-chip__group-badge" title="Chỉ xếp lịch với nhóm: ${course.allowedGroupTypes.join(', ')}">${course.allowedGroupTypes.join('+')}</span>`
-        : '';
-      const disabledBadgeHtml = disabledCount > 0
-        ? `<span class="course-chip__group-badge course-chip__group-badge--warn" title="Đã bỏ qua ${disabledCount} nhóm lớp khi xếp lịch">-${disabledCount} nhóm</span>`
-        : '';
+      const titleHint = disabledCount > 0
+        ? `${course.name} (đang ẩn ${disabledCount} nhóm)`
+        : course.name;
 
       return `
-        <div class="course-chip ${isActive ? 'course-chip--active' : ''} fade-in" 
-             onclick="selectCourse(${idx})" 
-             data-idx="${idx}">
-          <div class="course-chip__info">
-            <span class="course-chip__code">${escapeHtml(course.code)}</span>
-            <span class="course-chip__name">${escapeHtml(course.name)}</span>
-          </div>
-          <div class="course-chip__meta">
-            <span class="course-chip__badge badge--credits">${course.credits} TC</span>
-            <span class="course-chip__badge badge--groups">${availCount}/${groupCount} nhóm còn chỗ</span>
-            ${groupBadgeHtml}
-            ${disabledBadgeHtml}
-            <button class="btn btn--small btn--danger" onclick="event.stopPropagation(); removeCourse(${idx})" title="Xóa môn này">✕</button>
+        <div class="course-row ${isActive ? 'course-row--active' : ''}"
+             onclick="selectCourse(${idx})"
+             data-idx="${idx}"
+             title="${escapeHtml(titleHint)}">
+          <span class="course-row__code" style="color: ${courseColor}">${escapeHtml(course.code)}</span>
+          <span class="course-row__name">${escapeHtml(course.name)}</span>
+          <div class="course-row__right">
+            <span class="course-row__meta">${course.credits} TC · ${availCount}/${groupCount}</span>
+            <span class="course-row__type">${escapeHtml(typeLabel)}</span>
+            <button type="button"
+                    class="course-row__remove"
+                    onclick="event.stopPropagation(); removeCourse(${idx})"
+                    title="Xóa môn ${escapeHtml(course.code)}"
+                    aria-label="Xóa môn ${escapeHtml(course.code)}">×</button>
           </div>
         </div>
       `;
@@ -501,26 +592,26 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
 
   const isAllActive = !hasCustomFilter;
   const resetDisabledHtml = disabledSet.size > 0
-    ? `<button class="filter-pill filter-pill--reset" onclick="event.stopPropagation(); resetCourseDisabledGroups(${idx})" title="Bật lại các nhóm lớp đã bỏ qua">↺ Bật lại tất cả (${disabledSet.size} đã bỏ)</button>`
+    ? `<button type="button" class="filter-pill filter-pill--reset" onclick="event.stopPropagation(); resetCourseDisabledGroups(${idx})" title="Bật lại các nhóm lớp đã bỏ qua">Bật lại tất cả (${disabledSet.size} đã bỏ)</button>`
     : '';
   const noActiveWarning = filteredGroups.length > 0 && activeForOptimizeCount === 0
-    ? '<span class="filter-pill-warning">⚠️ Chưa chọn nhóm nào để xếp lịch</span>'
+    ? '<span class="filter-pill-warning">Chưa chọn nhóm nào để xếp lịch</span>'
     : '';
 
   const groupFilterHtml = `
     <div class="result-group-filter">
       <span class="result-group-filter__label">Nhóm xếp lịch:</span>
-      <button class="filter-pill ${isAllActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, null)">Tất cả</button>
+      <button type="button" class="filter-pill ${isAllActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, null)">Tất cả</button>
       ${pillsHtml}
       ${resetDisabledHtml}
-      ${filteredGroups.length === 0 && hasCustomFilter ? '<span class="filter-pill-warning">⚠️ 0 nhóm khả dụng</span>' : ''}
+      ${filteredGroups.length === 0 && hasCustomFilter ? '<span class="filter-pill-warning">0 nhóm khả dụng</span>' : ''}
       ${noActiveWarning}
     </div>
   `;
 
   $resultSection.style.display = 'block';
   $resultTitle.textContent = `${course.code} — ${course.name}`;
-  $resultDesc.textContent = `${course.credits} tín chỉ • Có ${course.classGroups.length} nhóm lớp (Đang hiển thị ${filteredGroups.length}, dùng xếp lịch ${activeForOptimizeCount})`;
+  $resultDesc.textContent = `${course.credits} tín chỉ · ${course.classGroups.length} nhóm lớp (hiển thị ${filteredGroups.length}, dùng xếp lịch ${activeForOptimizeCount})`;
 
   // Thêm hàng pills filter nhóm ngay sau desc
   let $groupFilter = document.getElementById('resultGroupFilter');
@@ -540,7 +631,6 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
     .map((group, gIdx) => {
       const isFull = group.enrolled >= group.capacity;
       const capacityClass = isFull ? 'capacity--full' : 'capacity--avail';
-      const capacityIcon = isFull ? '🔴' : '🟢';
       const langClass = group.language === 'V' ? 'lang--vi' : 'lang--en';
       const langLabel = group.language === 'V' ? 'VN' : 'EN';
 
@@ -565,29 +655,29 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
 
       const isGroupDisabled = disabledSet.has(group.groupCode);
       const toggleBtnClass = isGroupDisabled ? 'btn-group-toggle--off' : 'btn-group-toggle--on';
-      const toggleBtnLabel = isGroupDisabled ? '✕ Bỏ qua' : '✓ Xếp lịch';
+      const toggleBtnLabel = isGroupDisabled ? 'Bỏ qua' : 'Xếp lịch';
       const toggleBtnTitle = isGroupDisabled
         ? 'Nhóm này đang bị loại khỏi danh sách xếp lịch. Bấm để bật lại.'
         : 'Nhóm này sẽ được dùng để xếp lịch. Bấm để bỏ qua.';
 
       return `
-        <div class="group-card ${isGroupDisabled ? 'group-card--disabled' : ''} fade-in" id="group-${idx}-${gIdx}">
+        <div class="group-card ${isGroupDisabled ? 'group-card--disabled' : ''}" id="group-${idx}-${gIdx}">
           <div class="group-card__header" onclick="toggleGroup('group-${idx}-${gIdx}')">
             <div class="group-card__left">
               <span class="group-card__code">${escapeHtml(group.groupCode)}</span>
               <span class="group-card__lang ${langClass}">${langLabel}</span>
-              <span class="group-card__lt-bt">LT: ${escapeHtml(group.theoryGroup)} | BT: ${escapeHtml(group.practiceGroup)}</span>
+              <span class="group-card__lt-bt">LT: ${escapeHtml(group.theoryGroup)} · BT: ${escapeHtml(group.practiceGroup)}</span>
             </div>
             <div class="group-card__right">
-              <button class="btn-group-toggle ${toggleBtnClass}"
+              <button type="button" class="btn-group-toggle ${toggleBtnClass}"
                       onclick="event.stopPropagation(); toggleCourseGroup(${idx}, '${escapeHtml(group.groupCode)}')"
                       title="${toggleBtnTitle}">
                 ${toggleBtnLabel}
               </button>
               <span class="group-card__capacity ${capacityClass}">
-                ${capacityIcon} ${group.enrolled}/${group.capacity}
+                ${group.enrolled}/${group.capacity}
               </span>
-              <span class="group-card__arrow">▶</span>
+              <span class="group-card__arrow">+</span>
             </div>
           </div>
           <div class="group-card__body">
@@ -627,15 +717,9 @@ function updateHeaderStats() {
   }
 
   $headerStats.innerHTML = `
-    <div class="stat-chip">
-      📚 <span class="stat-chip__value">${totalCourses}</span> môn
-    </div>
-    <div class="stat-chip">
-      📝 <span class="stat-chip__value">${totalCredits}</span> TC
-    </div>
-    <div class="stat-chip">
-      👥 <span class="stat-chip__value">${totalGroups}</span> nhóm
-    </div>
+    <span class="header-stat"><strong>${totalCourses}</strong> môn</span>
+    <span class="header-stat"><strong>${totalCredits}</strong> tín chỉ</span>
+    <span class="header-stat"><strong>${totalGroups}</strong> nhóm lớp</span>
   `;
 }
 
@@ -857,7 +941,7 @@ function handleOptimize() {
 
   // Disable nút trong lúc chạy
   $btnOptimize.disabled = true;
-  $btnOptimize.innerHTML = '<span class="btn__icon">⏳</span> Đang tối ưu...';
+  $btnOptimize.textContent = 'Đang tối ưu...';
 
   // Lọc nhóm lớp theo loại (A, L, CC, TN) và loại trừ các nhóm lớp cụ thể đã tắt ở từng môn
   const globalFilters = getGlobalTypeFilters();
@@ -907,7 +991,7 @@ function handleOptimize() {
       showToast('Lỗi khi chạy thuật toán tối ưu: ' + err.message, true);
     } finally {
       $btnOptimize.disabled = false;
-      $btnOptimize.innerHTML = '<span class="btn__icon">✨</span> Tối ưu lịch học';
+      $btnOptimize.textContent = 'Tối ưu lịch học';
     }
   }, 50);
 }
@@ -927,32 +1011,46 @@ function getActiveCriteriaMap() {
   return Object.keys(map).length > 0 ? map : (window._lastActiveCriteria || {});
 }
 
-function renderOptimizeResults(solverResult) {
-  // Tạo hoặc lấy container kết quả
+function ensureOptimizeResultSection() {
   let $optimizeResult = document.getElementById('optimizeResultSection');
   if (!$optimizeResult) {
     $optimizeResult = document.createElement('section');
     $optimizeResult.id = 'optimizeResultSection';
     $optimizeResult.className = 'card card--optimize-result';
-    $optimizeSection.parentNode.insertBefore($optimizeResult, $optimizeSection.nextSibling);
+    const $layoutRight = document.querySelector('.layout-right');
+    if ($layoutRight) {
+      $layoutRight.appendChild($optimizeResult);
+    } else if ($optimizeSection && $optimizeSection.parentNode) {
+      $optimizeSection.parentNode.insertBefore($optimizeResult, $optimizeSection.nextSibling);
+    }
   }
+  return $optimizeResult;
+}
+
+function renderOptimizeEmptyState() {
+  const $optimizeResult = ensureOptimizeResultSection();
+  $optimizeResult.style.display = 'block';
+  $optimizeResult.innerHTML = `
+    <div class="optimize-empty">
+      <p>Chưa có phương án nào. Thêm môn học ở cột trái rồi nhấn Tối ưu lịch học.</p>
+    </div>
+  `;
+}
+
+function renderOptimizeResults(solverResult) {
+  const $optimizeResult = ensureOptimizeResultSection();
 
   const { results, stats } = solverResult;
   activePickerCourseCode = null;
 
   if (results.length === 0) {
     $optimizeResult.innerHTML = `
-      <div class="card__header">
-        <span class="step-badge">4</span>
-        <div>
-          <h2 class="card__title">Kết quả tối ưu</h2>
-          <p class="card__desc">Không tìm thấy giải pháp hợp lệ nào!</p>
-        </div>
+      <div class="optimize-result__head">
+        <h3 class="result-detail__title">Không tìm thấy phương án phù hợp</h3>
       </div>
       <div class="optimize-empty">
-        <div class="optimize-empty__icon">😢</div>
-        <p>Không có tổ hợp nhóm lớp nào thỏa mãn tất cả ràng buộc cứng (trùng lịch, di chuyển cơ sở).</p>
-        <p class="optimize-empty__hint">Thử giảm bớt số môn hoặc kiểm tra lại dữ liệu đầu vào.</p>
+        <p>Không có tổ hợp nhóm lớp nào thỏa mãn ràng buộc trùng lịch hoặc di chuyển cơ sở.</p>
+        <p class="optimize-empty__hint">Thử điều chỉnh tiêu chí hoặc bộ lọc nhóm lớp của từng môn.</p>
       </div>
     `;
     $optimizeResult.style.display = 'block';
@@ -960,48 +1058,30 @@ function renderOptimizeResults(solverResult) {
     return;
   }
 
-  // Cảnh báo timeout nếu có
   const statsHtml = stats.timedOut
-    ? '<div class="optimize-stats"><div class="stat-chip stat-chip--warning">⚠️ Timeout — kết quả chưa đầy đủ</div></div>'
+    ? '<div class="optimize-stats">Hết thời gian tìm kiếm — kết quả có thể chưa đầy đủ.</div>'
     : '';
 
-  // Thanh chọn phương án (Tab bar)
   const tabsHtml = results.map((r, i) => `
-    <button class="result-tab ${i === 0 ? 'result-tab--active' : ''}" 
-            onclick="selectResult(${i})" 
+    <button type="button"
+            class="result-tab ${i === 0 ? 'result-tab--active' : ''}"
+            onclick="selectResult(${i})"
             data-result-idx="${i}">
       <span class="result-tab__rank">#${r.rank}</span>
-      <span class="result-tab__score">${r.totalScore.toFixed(1)} điểm</span>
+      <span class="result-tab__score">${r.totalScore.toFixed(1)}</span>
     </button>
   `).join('');
 
   $optimizeResult.innerHTML = `
-    <div class="card__header">
-      <span class="step-badge">4</span>
-      <div>
-        <h2 class="card__title">Kết quả tối ưu</h2>
-        <p class="card__desc">Công cụ chỉ hỗ trợ sắp xếp lịch học. Không tự động đăng ký hộ nhé</p>
-      </div>
-    </div>
+    <div class="optimize-result__top" id="optimizeResultHeader"></div>
     ${statsHtml}
-    <div class="optimize-layout">
-      <div class="result-detail" id="optimizeResultDetail">
-        <!-- Rendered by selectResult() -->
-      </div>
-      <aside class="optimize-sidebar">
-        <div class="optimize-sidebar__section">
-          <h4>📌 Các phương án</h4>
-          <div class="result-tabs" id="resultTabs">
-            ${tabsHtml}
-          </div>
-        </div>
-        <div class="optimize-sidebar__section" id="optimizeSelectedGroups">
-          <!-- Rendered by renderResultDetail() -->
-        </div>
-        <div class="optimize-sidebar__section" id="optimizeGroupPicker" hidden>
-          <!-- Rendered by openOptimizeGroupPicker() -->
-        </div>
-      </aside>
+    <div class="result-tabs" id="resultTabs">
+      ${tabsHtml}
+    </div>
+    <div id="optimizeResultDetail">
+      <div class="timetable-wrap" id="optimizeTimetableWrap"></div>
+      <div id="optimizeGroupPicker" hidden></div>
+      <div class="selected-groups-section" id="optimizeSelectedGroups"></div>
     </div>
   `;
 
@@ -1011,7 +1091,9 @@ function renderOptimizeResults(solverResult) {
 
   $optimizeResult.style.display = 'block';
   renderResultDetail(0);
-  $optimizeResult.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (window.innerWidth < 1000) {
+    $optimizeResult.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 function selectResult(idx) {
@@ -1032,7 +1114,7 @@ function updateResultTabLabel(idx) {
   if (!results || !results[idx]) return;
   const tab = document.querySelector(`.result-tab[data-result-idx="${idx}"] .result-tab__score`);
   if (tab) {
-    tab.textContent = `${results[idx].totalScore.toFixed(1)} điểm`;
+    tab.textContent = `${results[idx].totalScore.toFixed(1)}`;
   }
 }
 
@@ -1041,60 +1123,59 @@ function renderResultDetail(idx) {
   if (!results || !results[idx]) return;
 
   const result = results[idx];
-  const $detail = document.getElementById('optimizeResultDetail');
-  if (!$detail) return;
+  const $header = document.getElementById('optimizeResultHeader');
+  const $timetableWrap = document.getElementById('optimizeTimetableWrap');
+  if (!$header || !$timetableWrap) return;
+
+  const courseOrderMap = {};
+  result.groups.forEach((g, i) => {
+    if (!(g.courseCode in courseOrderMap)) courseOrderMap[g.courseCode] = i;
+  });
 
   // Danh sách nhóm lớp được chọn (bấm vào từng môn để xem/đổi nhóm lớp khác)
-  const groupsList = result.groups.map(g => {
+  const groupsList = result.groups.map((g, i) => {
     const isPicked = g.courseCode === activePickerCourseCode;
+    const courseColor = getCourseColorVar(g.courseCode, courseOrderMap[g.courseCode] ?? i);
     return `
-      <div class="selected-group selected-group--clickable ${isPicked ? 'selected-group--active' : ''}"
+      <div class="selected-group ${isPicked ? 'selected-group--active' : ''}"
            onclick="openOptimizeGroupPicker('${escapeHtml(g.courseCode)}')"
-           title="Bấm để xem và thử đổi nhóm lớp khác cho ${escapeHtml(g.courseCode)}">
-        <span class="selected-group__code">${escapeHtml(g.courseCode)}</span>
+           title="Nhấn để đổi nhóm lớp cho ${escapeHtml(g.courseCode)}">
+        <span class="selected-group__code" style="color: ${courseColor}">${escapeHtml(g.courseCode)}</span>
         <span class="selected-group__name">${escapeHtml(g.courseName)}</span>
-        <span class="selected-group__group badge--groups">${escapeHtml(g.groupCode)}</span>
+        <span class="selected-group__group">${escapeHtml(g.groupCode)}</span>
       </div>
     `;
   }).join('');
 
-  // Timetable Grid
   const timetableHtml = renderTimetableGrid(result.groups);
   const modifiedHtml = result._isModified
     ? `<span class="result-modified-badge">Đã chỉnh tay</span>
-       <button type="button" class="btn btn--small btn--ghost" onclick="resetModifiedResult(${idx})" title="Khôi phục lại tổ hợp ban đầu của phương án này">↺ Khôi phục</button>`
+       <button type="button" class="link-btn" onclick="resetModifiedResult(${idx})" title="Khôi phục lại tổ hợp ban đầu của phương án này">Khôi phục</button>`
     : '';
 
-  $detail.innerHTML = `
-    <div class="result-detail__header">
-      <div class="result-detail__title-wrap">
-        <h3 class="result-detail__title">Phương án #${result.rank}</h3>
-        ${modifiedHtml}
-      </div>
-      <div class="result-detail__actions">
-        <div class="result-detail__total-score">
-          Tổng điểm: <strong>${result.totalScore.toFixed(1)}</strong>
-        </div>
-        ${ENABLE_GOOGLE_CALENDAR ? `
-        <button type="button" class="btn btn--small btn--primary" onclick="openGoogleCalendarModal(${idx})">
-          📅 Thêm vào Google Lịch
-        </button>` : ''}
-      </div>
+  $header.innerHTML = `
+    <div class="result-detail__title-wrap">
+      <h3 class="result-detail__title">Phương án #${result.rank}</h3>
+      <span class="result-detail__score">Điểm phù hợp <strong class="result-detail__score-val">${result.totalScore.toFixed(1)}</strong></span>
+      ${modifiedHtml}
     </div>
-
-    <div class="result-detail__timetable">
-      <div class="result-detail__timetable-head">
-        <h4>📋 Lịch học theo tuần</h4>
-        <span class="result-detail__hint">💡 Nhấn vào một môn trên lịch để thử đổi nhóm lớp khác</span>
-      </div>
-      ${timetableHtml}
-    </div>
+    ${ENABLE_GOOGLE_CALENDAR ? `
+    <div class="result-detail__actions">
+      <button type="button" class="btn btn--secondary btn--small" onclick="openGoogleCalendarModal(${idx})">
+        Thêm vào Google Lịch
+      </button>
+    </div>` : ''}
   `;
+
+  $timetableWrap.innerHTML = timetableHtml;
 
   const $selectedGroups = document.getElementById('optimizeSelectedGroups');
   if ($selectedGroups) {
     $selectedGroups.innerHTML = `
-      <h4>🎯 Nhóm lớp được chọn</h4>
+      <div class="selected-groups__head">
+        <h4 class="selected-groups__title">Nhóm lớp được chọn</h4>
+        <span class="selected-groups__hint">Nhấn vào môn trên lịch để đổi nhóm</span>
+      </div>
       <div class="selected-groups-list">
         ${groupsList}
       </div>
@@ -1217,10 +1298,10 @@ function renderOptimizeGroupPicker(idx) {
                   onclick="applyGroupSwapInResult('${escapeHtml(course.code)}', '${escapeHtml(g.groupCode)}')">
             <div class="group-picker-item__top">
               <strong>${escapeHtml(g.groupCode)}</strong>
-              <span class="group-picker-item__badge group-picker-item__badge--valid">✓ Xem thử</span>
+              <span class="group-picker-item__badge group-picker-item__badge--valid">Chọn</span>
             </div>
             <div class="group-picker-item__meta">
-              ${escapeHtml(schedBrief)}${capText ? ' • ' + escapeHtml(capText) : ''}${c.isExcludedInStep2 ? ' • (đã ẩn ở bước 2)' : ''}
+              ${escapeHtml(schedBrief)}${capText ? ' · ' + escapeHtml(capText) : ''}${c.isExcludedInStep2 ? ' · đã ẩn trong môn học' : ''}
             </div>
           </button>
         `;
@@ -1230,7 +1311,7 @@ function renderOptimizeGroupPicker(idx) {
         <div class="group-picker-item group-picker-item--conflict" title="Không thể chọn vì trùng lịch hoặc thiếu thời gian chuyển cơ sở">
           <div class="group-picker-item__top">
             <strong>${escapeHtml(g.groupCode)}</strong>
-            <span class="group-picker-item__badge group-picker-item__badge--conflict">⚠️ Trùng lịch</span>
+            <span class="group-picker-item__badge group-picker-item__badge--conflict">Trùng lịch</span>
           </div>
           <div class="group-picker-item__meta">${escapeHtml(schedBrief)}</div>
           <div class="group-picker-item__conflict">Trùng với: ${escapeHtml(c.conflicts.join(', '))}</div>
@@ -1244,10 +1325,9 @@ function renderOptimizeGroupPicker(idx) {
     <div class="group-picker-card">
       <div class="group-picker-card__head">
         <div>
-          <h4>🔄 Đổi nhóm: ${escapeHtml(course.code)}</h4>
-          <p>${escapeHtml(course.name)}</p>
+          <h4>Đổi nhóm: ${escapeHtml(course.code)} — ${escapeHtml(course.name)}</h4>
         </div>
-        <button type="button" class="btn btn--small btn--ghost" onclick="closeOptimizeGroupPicker()" title="Đóng">✕</button>
+        <button type="button" class="link-btn" onclick="closeOptimizeGroupPicker()" title="Đóng">Đóng</button>
       </div>
       <div class="group-picker-list">
         ${itemsHtml}
@@ -1304,44 +1384,95 @@ function resetModifiedResult(idx) {
   updateResultTabLabel(idx);
   renderResultDetail(idx);
   StateManager.save(results);
-  showToast('↺ Đã khôi phục phương án gốc.');
+  showToast('Đã khôi phục phương án gốc.');
+}
+
+/**
+ * Tách mảng tiết (tăng dần) thành các đoạn liên tiếp [ [2,3], [7,8] ].
+ */
+function splitContiguousPeriods(periods) {
+  if (!Array.isArray(periods) || periods.length === 0) return [];
+  const sorted = [...new Set(periods)].sort((a, b) => a - b);
+  const runs = [];
+  let cur = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === sorted[i - 1] + 1) {
+      cur.push(sorted[i]);
+    } else {
+      runs.push(cur);
+      cur = [sorted[i]];
+    }
+  }
+  runs.push(cur);
+  return runs;
 }
 
 /**
  * Render lưới thời khóa biểu (Timetable Grid) từ danh sách nhóm lớp.
- * Cột: Thứ 2 → CN (7 cột). Hàng: Tiết 1 → 12/16.
+ * Gộp các tiết liên tiếp cùng buổi thành một khối duy nhất (rowspan).
+ * Cột: Tiết + Thứ 2 → CN (7 cột). Hàng: Tiết 1 → 12/maxPeriod.
  */
 function renderTimetableGrid(groups) {
-  // Xác định max tiết (thường 12, nhưng check 16)
   let maxPeriod = 12;
-  const grid = {}; // key: "day_period" → { courseCode, groupCode, room, campus, color }
+  const blocks = {};   // key: "day_startPeriod" -> block object with span
+  const occupied = {}; // key: "day_period" -> true
+  const covered = {};  // key: "day_period" -> true (covered by earlier rowspan)
 
-  // Bảng màu cho mỗi môn
-  const courseColors = {};
-  const COLOR_PALETTE = [
-    '#4f8cff', '#ff6b6b', '#51cf66', '#ffd43b', '#cc5de8',
-    '#ff922b', '#22b8cf', '#f06595', '#7950f2', '#20c997'
-  ];
-  let colorIdx = 0;
+  const courseOrderMap = {};
+  let nextIdx = 0;
 
   for (const g of groups) {
-    if (!courseColors[g.courseCode]) {
-      courseColors[g.courseCode] = COLOR_PALETTE[colorIdx % COLOR_PALETTE.length];
-      colorIdx++;
+    if (!(g.courseCode in courseOrderMap)) {
+      courseOrderMap[g.courseCode] = nextIdx++;
     }
-    const color = courseColors[g.courseCode];
+    const colorVar = getCourseColorVar(g.courseCode, courseOrderMap[g.courseCode]);
 
     for (const s of g.schedules) {
-      for (const p of s.periods) {
-        if (p > maxPeriod) maxPeriod = p;
-        const key = `${s.dayOfWeek}_${p}`;
-        grid[key] = {
-          courseCode: g.courseCode,
-          groupCode: g.groupCode,
-          room: s.room,
-          campus: s.campus,
-          color,
-        };
+      const runs = splitContiguousPeriods(s.periods);
+      for (const run of runs) {
+        const startP = run[0];
+        const endP = run[run.length - 1];
+        if (endP > maxPeriod) maxPeriod = endP;
+
+        // Kiểm tra tất cả tiết trong đoạn đã rảnh chưa; nếu rảnh -> gộp 1 khối duy nhất
+        let allFree = true;
+        for (let p = startP; p <= endP; p++) {
+          if (occupied[`${s.dayOfWeek}_${p}`]) {
+            allFree = false;
+            break;
+          }
+        }
+
+        if (allFree) {
+          for (let p = startP; p <= endP; p++) {
+            occupied[`${s.dayOfWeek}_${p}`] = true;
+            if (p > startP) covered[`${s.dayOfWeek}_${p}`] = true;
+          }
+          blocks[`${s.dayOfWeek}_${startP}`] = {
+            courseCode: g.courseCode,
+            groupCode: g.groupCode,
+            room: s.room || '',
+            campus: s.campus || '',
+            colorVar,
+            span: endP - startP + 1,
+          };
+        } else {
+          // Fallback hiếm gặp (tuần chẵn/lẻ trùng tiết): đặt riêng từng tiết còn trống
+          for (let p = startP; p <= endP; p++) {
+            const key = `${s.dayOfWeek}_${p}`;
+            if (!occupied[key]) {
+              occupied[key] = true;
+              blocks[key] = {
+                courseCode: g.courseCode,
+                groupCode: g.groupCode,
+                room: s.room || '',
+                campus: s.campus || '',
+                colorVar,
+                span: 1,
+              };
+            }
+          }
+        }
       }
     }
   }
@@ -1363,16 +1494,24 @@ function renderTimetableGrid(groups) {
     html += `<tr><td class="timetable__period-cell">${p}</td>`;
     for (const d of days) {
       const key = `${d.num}_${p}`;
-      const cell = grid[key];
-      if (cell) {
-        const isPicked = cell.courseCode === activePickerCourseCode;
-        html += `<td class="timetable__cell timetable__cell--filled timetable__cell--clickable ${isPicked ? 'timetable__cell--selected' : ''}"
-                     onclick="openOptimizeGroupPicker('${escapeHtml(cell.courseCode)}')"
-                     title="Bấm để xem/đổi nhóm lớp khác cho môn ${escapeHtml(cell.courseCode)}"
-                     style="background-color: ${cell.color}20; border-left: 3px solid ${cell.color};">
-          <div class="timetable__course-code" style="color: ${cell.color}">${escapeHtml(cell.courseCode)}</div>
-          <div class="timetable__cell-detail">${escapeHtml(cell.groupCode)}</div>
-          <div class="timetable__cell-detail">${escapeHtml(cell.room)} CS${escapeHtml(cell.campus)}</div>
+      if (covered[key]) continue;
+
+      const block = blocks[key];
+      if (block) {
+        const isPicked = block.courseCode === activePickerCourseCode;
+        const roomStr = block.room ? escapeHtml(block.room) : '';
+        const csStr = block.campus ? `CS${escapeHtml(block.campus)}` : '';
+        const locStr = [roomStr, csStr].filter(Boolean).join(' · ');
+
+        html += `<td class="timetable__cell timetable__cell--block" rowspan="${block.span}">
+          <div class="timetable-block ${isPicked ? 'timetable-block--selected' : ''}"
+               onclick="openOptimizeGroupPicker('${escapeHtml(block.courseCode)}')"
+               title="Nhấn để đổi nhóm lớp cho môn ${escapeHtml(block.courseCode)}"
+               style="--c-color: ${block.colorVar}">
+            <div class="timetable-block__code">${escapeHtml(block.courseCode)}</div>
+            <div class="timetable-block__group">${escapeHtml(block.groupCode)}</div>
+            ${locStr ? `<div class="timetable-block__loc">${locStr}</div>` : ''}
+          </div>
         </td>`;
       } else {
         html += '<td class="timetable__cell timetable__cell--empty"></td>';
@@ -1401,15 +1540,11 @@ function clearAllCourses() {
   activeCourseIndex = null;
   window._solverResults = null;
 
-  // Ẩn các section đã render
-  $coursesSection.style.display = 'none';
   $resultSection.style.display = 'none';
-  if ($optimizeSection) $optimizeSection.style.display = 'none';
-  const $optimizeResult = document.getElementById('optimizeResultSection');
-  if ($optimizeResult) $optimizeResult.style.display = 'none';
-
+  renderCoursesList();
   updateHeaderStats();
-  showToast('🗑️ Đã xóa toàn bộ môn học.');
+  renderOptimizeEmptyState();
+  showToast('Đã xóa toàn bộ môn học.');
 }
 
 // ──────────────────────────────────────────────
@@ -1418,57 +1553,60 @@ function clearAllCourses() {
 
 (function restoreStateOnLoad() {
   const saved = StateManager.load();
-  if (!saved) return;
+  if (!saved || !Array.isArray(saved.courses) || saved.courses.length === 0) {
+    renderCoursesList();
+    updateHeaderStats();
+    renderOptimizeEmptyState();
+    return;
+  }
 
   const { courses, criteria, filters, solverResult } = saved;
 
-  // Khôi phục danh sách môn học
-  if (Array.isArray(courses) && courses.length > 0) {
-    courses.forEach(c => allCourses.push(c));
-    renderCoursesList();
-    updateHeaderStats();
+  courses.forEach(c => allCourses.push(c));
+  renderCoursesList();
+  updateHeaderStats();
 
-    // Khôi phục tiêu chí đã chọn
-    if (criteria) {
-      Object.entries(criteria).forEach(([id, val]) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        if (id === 'critMinBreakValue') {
-          el.value = String(val || '1');
-        } else {
-          el.checked = !!val;
-        }
-      });
+  // Khôi phục tiêu chí đã chọn
+  if (criteria) {
+    Object.entries(criteria).forEach(([id, val]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (id === 'critMinBreakValue') {
+        el.value = String(val || '1');
+      } else {
+        el.checked = !!val;
+      }
+    });
 
-      // Đảm bảo tính đối kháng (loại trừ lẫn nhau) sau khi khôi phục cache
-      CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
-        const elA = document.getElementById(idA);
-        const elB = document.getElementById(idB);
-        if (elA && elB && elA.checked && elB.checked) {
-          elB.checked = false;
-        }
-      });
-    }
+    // Đảm bảo tính đối kháng (loại trừ lẫn nhau) sau khi khôi phục cache
+    CONFLICTING_CRITERIA_PAIRS.forEach(([idA, idB]) => {
+      const elA = document.getElementById(idA);
+      const elB = document.getElementById(idB);
+      if (elA && elB && elA.checked && elB.checked) {
+        elB.checked = false;
+      }
+    });
+  }
 
-    // Khôi phục filter nhóm lớp
-    if (filters) {
-      Object.entries(filters).forEach(([id, checked]) => {
-        const el = document.getElementById(id);
-        if (el) el.checked = checked;
-      });
-    }
+  // Khôi phục filter nhóm lớp
+  if (filters) {
+    Object.entries(filters).forEach(([id, checked]) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = checked;
+    });
+  }
 
-    // Khôi phục kết quả tối ưu nếu có
-    if (Array.isArray(solverResult) && solverResult.length > 0) {
-      window._solverResults = solverResult;
-      renderOptimizeResults({
-        results: solverResult,
-        stats: { totalValid: solverResult.length, totalExplored: 0, elapsedMs: 0, timedOut: false },
-      });
-      showToast(`♻️ Đã khôi phục ${courses.length} môn & ${solverResult.length} kết quả từ phiên trước.`);
-    } else {
-      showToast(`♻️ Đã khôi phục ${courses.length} môn học từ phiên trước.`);
-    }
+  // Khôi phục kết quả tối ưu nếu có
+  if (Array.isArray(solverResult) && solverResult.length > 0) {
+    window._solverResults = solverResult;
+    renderOptimizeResults({
+      results: solverResult,
+      stats: { totalValid: solverResult.length, totalExplored: 0, elapsedMs: 0, timedOut: false },
+    });
+    showToast(`Đã khôi phục ${courses.length} môn và ${solverResult.length} phương án từ phiên trước.`);
+  } else {
+    renderOptimizeEmptyState();
+    showToast(`Đã khôi phục ${courses.length} môn học từ phiên trước.`);
   }
 })();
 

@@ -3,278 +3,297 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BK Schedule Optimizer — Hỗ trợ sắp xếp lịch học HCMUT</title>
+    <title>BK Schedule — Sắp xếp lịch học HCMUT</title>
     <meta name="description"
-          content="Công cụ hỗ trợ sắp xếp lịch đăng ký môn học HCMUT. Paste dữ liệu từ trang ĐK, nhận lịch tối ưu.">
+          content="Công cụ hỗ trợ sắp xếp lịch đăng ký môn học cho sinh viên HCMUT.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
           rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=19">
-    <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('BK_THEME') || 'light');</script>
+    <link rel="stylesheet" href="style.css?v=21">
+    <script>
+      (function () {
+        var saved = localStorage.getItem('BK_THEME');
+        var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', saved || (sysDark ? 'dark' : 'light'));
+      })();
+    </script>
   </head>
   <body>
     <div class="app">
-      <!-- ═══ Header ═══ -->
       <header class="header">
         <div class="header__inner">
-          <div class="header__logo">
-            <span class="header__icon">📅</span>
-            <div>
-              <h1 class="header__title">BK Schedule</h1>
-              <p class="header__subtitle">Hỗ trợ sắp xếp lịch học HCMUT</p>
+          <div class="header__brand">
+            <h1 class="header__title">BK Schedule</h1>
+          </div>
+          <div class="header__right">
+            <div class="header__stats" id="headerStats"></div>
+            <div class="theme-switch" id="btnThemeToggle" role="group" aria-label="Giao diện sáng tối">
+              <button type="button" class="theme-switch__btn" data-theme-target="light" aria-pressed="false">Sáng</button>
+              <span class="theme-switch__sep" aria-hidden="true">|</span>
+              <button type="button" class="theme-switch__btn" data-theme-target="dark" aria-pressed="false">Tối</button>
             </div>
           </div>
-          <div class="header__stats" id="headerStats">
-            <!-- Filled by JS -->
-          </div>
-          <button class="btn-theme-toggle"
-                  id="btnThemeToggle"
-                  title="Chuyển dark/light mode"
-                  aria-label="Toggle theme">
-            <span class="icon-dark">🌙</span>
-            <span class="icon-light">☀️</span>
-          </button>
         </div>
       </header>
-      <!-- ═══ Main Content ═══ -->
+
       <main class="main">
-        <!-- ── Step 1: Input ── -->
-        <section class="card card--input" id="inputSection">
-          <div class="card__header">
-            <span class="step-badge">1</span>
-            <div>
-              <h2 class="card__title">Nhập dữ liệu môn học</h2>
-              <p class="card__desc">Vào trang đăng ký môn học → bôi đen toàn bộ bảng lịch của <strong>một môn</strong> → Ctrl+C → dán vào ô bên dưới</p>
-            </div>
-          </div>
-          <!-- Lấy tự động từ MyBK (qua bookmarklet) -->
-          <div class="mybk-panel" id="mybkPanel">
-            <div class="mybk-panel__head">
-              <strong>⚡ Lấy lịch tự động từ MyBK</strong>
+        <div class="layout-left">
+          <!-- Dữ liệu môn học -->
+          <section class="card card--input" id="inputSection">
+            <div class="card__header">
+              <h2 class="card__title">Dữ liệu môn học</h2>
               <span class="mybk-status" id="mybkStatus">Chưa kết nối</span>
             </div>
-            <div class="mybk-panel__actions" id="mybkActions" hidden>
-              <button class="btn btn--primary" id="btnMybkRegistered" disabled>
-                <span class="btn__icon">📥</span> Lấy các môn đã đăng ký
-              </button>
-              <input type="text" id="mybkExtra" class="mybk-input" placeholder="Thêm môn khác: CO3135 CO3117 ..." autocomplete="off">
-              <button class="btn btn--ghost" id="btnMybkExtra" disabled>Lấy các môn này</button>
-            </div>
-            <div class="mybk-help" id="mybkHelp" hidden>
-              <p>Không cần copy-paste từng môn: cài nút <strong>"Lấy lịch MyBK"</strong> một lần,
-                rồi bấm nút đó khi đang ở trang MyBK để lấy toàn bộ lịch học.</p>
-              <p><a href="install.html" target="_blank" rel="noopener">Hướng dẫn cài nút (1 lần, 30 giây)</a></p>
-              <label class="mybk-file">Nạp file JSON (tạo bởi nút "Tải file JSON" trên trang MyBK):
-                <input type="file" id="mybkFile" accept=".json,application/json">
-              </label>
-            </div>
-          </div>
-          <div class="mybk-or">hoặc nhập thủ công:</div>
-          <div class="input-area">
-            <textarea id="courseInput"
-                      class="textarea"
-                      placeholder="Dán (Ctrl+V) dữ liệu môn học vào đây...
 
-Ví dụ:
-STT		Mã MH	Tên MH	Số tín chỉ	BB/TC
-1		CO3093	Mạng máy tính	3.0
-CO3093 - Mạng máy tính
-Nhóm lớp	DK/ Sĩ số	Ngôn ngữ	...
-A01_A01	40/40	V	A01	..."
-                      rows="8"></textarea>
-            <div class="input-actions">
-              <button class="btn btn--primary" id="btnParse" disabled>
-                <span class="btn__icon">⚡</span> Thêm môn
-              </button>
-              <button class="btn btn--ghost" id="btnClear">
-                <span class="btn__icon">🗑️</span> Xóa
-              </button>
-              <button class="btn btn--ghost" id="btnSample">
-                <span class="btn__icon">📋</span> Dữ liệu mẫu
-              </button>
+            <div class="mybk-panel" id="mybkPanel">
+              <div class="mybk-panel__actions" id="mybkActions">
+                <button type="button" class="btn btn--primary btn--full" id="btnMybkRegistered" disabled>
+                  Lấy môn đã đăng ký
+                </button>
+                <div class="mybk-extra-row">
+                  <input type="text"
+                         id="mybkExtra"
+                         class="input-field"
+                         placeholder="Thêm môn khác: mã môn"
+                         autocomplete="off">
+                  <button type="button" class="btn btn--secondary" id="btnMybkExtra" disabled>Lấy</button>
+                </div>
+              </div>
+
+              <div class="mybk-help" id="mybkHelp" hidden>
+                <a href="install.html" target="_blank" rel="noopener" class="link-inline">Cài nút lấy lịch MyBK</a>
+                <label class="mybk-file link-inline">
+                  Nạp file JSON
+                  <input type="file" id="mybkFile" accept=".json,application/json">
+                </label>
+              </div>
             </div>
-          </div>
-          <!-- Parse warnings -->
-          <div class="warnings" id="warnings" style="display:none">
-            <div class="warnings__title">⚠️ Cảnh báo khi parse</div>
-            <ul class="warnings__list" id="warningsList">
-            </ul>
-          </div>
-        </section>
-        <!-- ── Course List ── -->
-        <section class="card card--courses" id="coursesSection" style="display:none">
-          <div class="card__header">
-            <span class="step-badge">2</span>
-            <div>
-              <h2 class="card__title">Danh sách môn học đã thêm</h2>
-              <p class="card__desc">Thêm từng môn một. Mỗi môn sẽ hiện bên dưới với các nhóm lớp.</p>
+
+            <div class="manual-toggle-row">
+              <span class="muted-text">Dán thủ công từ trang đăng ký</span>
+              <button type="button"
+                      class="link-btn"
+                      id="btnToggleManualInput"
+                      aria-expanded="false"
+                      aria-controls="manualInputWrap">Mở ô nhập</button>
             </div>
-            <button class="btn btn--small btn--danger"
-                    id="btnClearAllCourses"
-                    style="margin-left: auto"
-                    title="Xóa tất cả môn học đã thêm">
-              <span class="btn__icon">🗑️</span> Xóa tất cả môn
-            </button>
-          </div>
-          <div class="courses-list" id="coursesList">
-            <!-- Rendered by JS -->
-          </div>
-        </section>
-        <!-- ── Parse Result Detail ── -->
-        <section class="card card--result" id="resultSection" style="display:none">
-          <div class="card__header">
-            <div>
-              <h2 class="card__title" id="resultTitle">Kết quả phân tích</h2>
-              <p class="card__desc" id="resultDesc"></p>
+
+            <div class="input-area" id="manualInputWrap" hidden>
+              <textarea id="courseInput"
+                        class="textarea"
+                        placeholder="Dán dữ liệu bảng môn học từ trang đăng ký MyBK..."
+                        rows="6"></textarea>
+              <div class="input-actions">
+                <button type="button" class="btn btn--primary" id="btnParse" disabled>Thêm môn</button>
+                <button type="button" class="btn btn--secondary" id="btnClear">Xóa</button>
+                <button type="button" class="btn btn--secondary" id="btnSample">Dữ liệu mẫu</button>
+              </div>
             </div>
-            <button class="btn btn--small btn--ghost" id="btnCollapseResult">Thu gọn</button>
-          </div>
-          <div class="result-filters" id="resultFilters">
-            <span class="filter-label">Lọc nhóm:</span>
-            <label class="filter-checkbox">
-              <input type="checkbox" id="filterA" checked>
-              Nhóm A
-            </label>
-            <label class="filter-checkbox">
-              <input type="checkbox" id="filterCC" checked>
-              Nhóm CC
-            </label>
-            <label class="filter-checkbox">
-              <input type="checkbox" id="filterL" checked>
-              Nhóm L
-            </label>
-            <label class="filter-checkbox">
-              <input type="checkbox" id="filterTN" checked>
-              Nhóm TN
-            </label>
-          </div>
-          <div class="result-content" id="resultContent">
-            <!-- Rendered by JS -->
-          </div>
-        </section>
-        <!-- ── Step 3: Optimize ── -->
-        <section class="card card--optimize" id="optimizeSection" style="display:none">
-          <div class="card__header">
-            <span class="step-badge">3</span>
-            <div>
-              <h2 class="card__title">Tối ưu lịch học</h2>
-              <p class="card__desc">Chọn các tiêu chí bên dưới để hệ thống tìm ra lịch học phù hợp nhất.</p>
+
+            <div class="warnings" id="warnings" style="display:none">
+              <div class="warnings__title">Cảnh báo dữ liệu</div>
+              <ul class="warnings__list" id="warningsList"></ul>
             </div>
-          </div>
-          <div class="optimize-criteria">
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critFewestDays">
-              Số ngày học trong tuần ít nhất
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critMostDays">
-              Số ngày học trong tuần nhiều nhất
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critEarlyWeek">
-              Ưu tiên các ngày đầu tuần
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critLateWeek">
-              Ưu tiên các ngày cuối tuần
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critMorning">
-              Ưu tiên buổi sáng
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critAfternoon">
-              Ưu tiên buổi trưa/chiều
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critClose">
-              Các môn ngành gần nhau
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critFar">
-              Các môn không ngành gần nhau
-            </label>
-            <label class="criteria-checkbox">
-              <input type="checkbox" id="critMinBreak">
-              Thời gian nghỉ giữa 2 môn ngắn nhất
-            </label>
-            <div class="criteria-checkbox criteria-checkbox--with-input">
-              <label class="criteria-checkbox__label">
-                <input type="checkbox" id="critMinBreakAtLeast">
-                Thời gian nghỉ giữa 2 môn ít nhất:
+          </section>
+
+          <!-- Môn học -->
+          <section class="card card--courses" id="coursesSection">
+            <div class="card__header">
+              <h2 class="card__title">Môn học</h2>
+              <div class="card__header-meta">
+                <span class="muted-text" id="coursesCount">0 môn</span>
+                <button type="button"
+                        class="link-btn"
+                        id="btnClearAllCourses"
+                        title="Xóa tất cả môn học đã thêm">Xóa tất cả</button>
+              </div>
+            </div>
+            <div class="courses-list" id="coursesList"></div>
+          </section>
+
+          <!-- Tiêu chí -->
+          <section class="card card--optimize" id="optimizeSection">
+            <div class="card__header">
+              <h2 class="card__title">Tiêu chí</h2>
+            </div>
+
+            <div class="optimize-criteria">
+              <div class="criteria-group">
+                <div class="criteria-group__label">Số ngày học</div>
+                <div class="criteria-group__row">
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critFewestDays">
+                    <span>Ít nhất</span>
+                  </label>
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critMostDays">
+                    <span>Nhiều nhất</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="criteria-group">
+                <div class="criteria-group__label">Ngày trong tuần</div>
+                <div class="criteria-group__row">
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critEarlyWeek">
+                    <span>Đầu tuần</span>
+                  </label>
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critLateWeek">
+                    <span>Cuối tuần</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="criteria-group">
+                <div class="criteria-group__label">Buổi học</div>
+                <div class="criteria-group__row">
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critMorning">
+                    <span>Buổi sáng</span>
+                  </label>
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critAfternoon">
+                    <span>Buổi trưa/chiều</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="criteria-group">
+                <div class="criteria-group__label">Ngành học</div>
+                <div class="criteria-group__row">
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critClose">
+                    <span>Cùng ngành gần nhau</span>
+                  </label>
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critFar">
+                    <span>Khác ngành gần nhau</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="criteria-group">
+                <div class="criteria-group__label">Giờ nghỉ giữa hai môn</div>
+                <div class="criteria-group__row">
+                  <label class="criteria-checkbox">
+                    <input type="checkbox" id="critMinBreak">
+                    <span>Ngắn nhất</span>
+                  </label>
+                  <div class="criteria-checkbox criteria-checkbox--with-input">
+                    <label class="criteria-checkbox__label">
+                      <input type="checkbox" id="critMinBreakAtLeast">
+                      <span>Ít nhất</span>
+                    </label>
+                    <span class="criteria-input-wrap">
+                      <input type="number"
+                             id="critMinBreakValue"
+                             class="criteria-number-input"
+                             min="1"
+                             max="10"
+                             step="1"
+                             value="1"
+                             aria-label="Số tiết nghỉ tối thiểu giữa hai môn">
+                      <span class="criteria-unit">tiết</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="optimize-actions">
+              <button type="button" class="btn btn--primary btn--optimize" id="btnOptimize">Tối ưu lịch học</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="layout-right">
+          <!-- Chi tiết môn học (mở khi nhấn vào một môn trong danh sách) -->
+          <section class="card card--result" id="resultSection" style="display:none">
+            <div class="card__header">
+              <div>
+                <h2 class="card__title" id="resultTitle">Chi tiết môn học</h2>
+                <p class="card__desc" id="resultDesc"></p>
+              </div>
+              <button type="button" class="link-btn" id="btnCollapseResult">Đóng</button>
+            </div>
+            <div class="result-filters" id="resultFilters">
+              <span class="filter-label">Lọc nhóm:</span>
+              <label class="filter-checkbox">
+                <input type="checkbox" id="filterA" checked>
+                <span>Nhóm A</span>
               </label>
-              <span class="criteria-input-wrap">
-                <input type="number"
-                       id="critMinBreakValue"
-                       class="criteria-number-input"
-                       min="1"
-                       max="10"
-                       step="1"
-                       value="1"
-                       aria-label="Số tiết nghỉ tối thiểu giữa 2 môn">
-                <span class="criteria-unit">tiết</span>
-              </span>
+              <label class="filter-checkbox">
+                <input type="checkbox" id="filterCC" checked>
+                <span>Nhóm CC</span>
+              </label>
+              <label class="filter-checkbox">
+                <input type="checkbox" id="filterL" checked>
+                <span>Nhóm L</span>
+              </label>
+              <label class="filter-checkbox">
+                <input type="checkbox" id="filterTN" checked>
+                <span>Nhóm TN</span>
+              </label>
             </div>
-          </div>
-          <div class="optimize-actions">
-            <button class="btn btn--primary" id="btnOptimize" style="width: 100%;">
-              <span class="btn__icon">✨</span> Tối ưu lịch học
-            </button>
-          </div>
-        </section>
+            <div class="result-content" id="resultContent"></div>
+          </section>
+
+          <!-- Kết quả tối ưu -->
+          <section class="card card--optimize-result" id="optimizeResultSection">
+            <div class="optimize-empty">
+              <p>Chưa có phương án nào. Thêm môn học ở cột trái rồi nhấn Tối ưu lịch học.</p>
+            </div>
+          </section>
+        </div>
       </main>
-      <!-- ═══ Footer ═══ -->
+
       <footer class="footer">
-        <p>BK Schedule Optimizer — Tool hỗ trợ sinh viên HCMUT sắp xếp lịch học</p>
-        <p>Công cụ chỉ hỗ trợ sắp xếp lịch học. Không tự động đăng ký hộ nhé</p>
+        <p>Công cụ chỉ hỗ trợ sắp xếp lịch, không tự động đăng ký thay bạn.</p>
       </footer>
     </div>
 
-    <!-- ═══ Modal: Thêm vào Google Lịch ═══ -->
+    <!-- Modal: Thêm vào Google Lịch (giữ nguyên cho cấu hình ẩn) -->
     <div class="gcal-modal" id="gcalModal" hidden>
       <div class="gcal-modal__backdrop" id="gcalBackdrop"></div>
       <div class="gcal-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="gcalModalTitle">
         <div class="gcal-modal__header">
           <div>
-            <h3 id="gcalModalTitle">📅 Thêm vào Google Lịch</h3>
+            <h3 id="gcalModalTitle">Thêm vào Google Lịch</h3>
             <p class="gcal-modal__sub" id="gcalModalSub"></p>
           </div>
-          <button class="btn btn--small btn--ghost" id="btnGcalClose" aria-label="Đóng">✕</button>
+          <button type="button" class="link-btn" id="btnGcalClose" aria-label="Đóng">Đóng</button>
         </div>
 
         <div class="gcal-modal__body">
           <div class="gcal-field">
             <label for="gcalCalendarName">Tên bộ lịch trên Google Lịch</label>
-            <input type="text" id="gcalCalendarName" class="mybk-input" value="HK262" placeholder="HK262" autocomplete="off">
+            <input type="text" id="gcalCalendarName" class="input-field" value="HK262" placeholder="HK262" autocomplete="off">
           </div>
 
           <div class="gcal-field">
             <label for="gcalStartDate">Ngày Thứ 2 của Tuần 1 (bắt đầu học kỳ)</label>
-            <input type="date" id="gcalStartDate" class="mybk-input" value="2027-01-11">
-            <p class="gcal-hint">Mỗi buổi học sẽ được tạo theo đúng tuần học trong dữ liệu môn và khung giờ chuẩn HCMUT.</p>
+            <input type="date" id="gcalStartDate" class="input-field" value="2027-01-11">
           </div>
 
           <label class="filter-checkbox">
             <input type="checkbox" id="gcalReminder" checked>
-            Nhắc nhở trước 15 phút
+            <span>Nhắc nhở trước 15 phút</span>
           </label>
 
           <div class="gcal-client-box">
             <div class="gcal-client-box__head">
-              <span>🔑 Google OAuth Client ID</span>
-              <button type="button" class="btn btn--small btn--ghost" id="btnGcalToggleClient">Cấu hình</button>
+              <span>Google OAuth Client ID</span>
+              <button type="button" class="link-btn" id="btnGcalToggleClient">Cấu hình</button>
             </div>
             <div class="gcal-client-box__body" id="gcalClientIdWrap" hidden>
               <input type="text"
                      id="gcalClientIdInput"
-                     class="mybk-input"
+                     class="input-field"
                      placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com"
                      autocomplete="off">
-              <p class="gcal-hint">
-                Tạo miễn phí trong Google Cloud Console (OAuth 2.0 Web Client ID, thêm origin trang web này vào Authorized JavaScript origins).
-                Client ID được lưu trên trình duyệt của bạn.
-              </p>
             </div>
           </div>
 
@@ -282,22 +301,18 @@ A01_A01	40/40	V	A01	..."
         </div>
 
         <div class="gcal-modal__footer">
-          <button type="button" class="btn btn--primary" id="btnGcalSync">
-            <span class="btn__icon">📅</span> Đăng nhập Google & Thêm vào Lịch
-          </button>
-          <button type="button" class="btn btn--ghost" id="btnGcalDownloadIcs">
-            <span class="btn__icon">⬇️</span> Tải file .ics
-          </button>
+          <button type="button" class="btn btn--primary" id="btnGcalSync">Đăng nhập Google và thêm vào lịch</button>
+          <button type="button" class="btn btn--secondary" id="btnGcalDownloadIcs">Tải file .ics</button>
         </div>
       </div>
     </div>
 
     <script src="https://accounts.google.com/gsi/client" async defer></script>
-    <script src="src/parser.js?v=19"></script>
-    <script src="src/optimizer_model.js?v=19"></script>
-    <script src="src/google-calendar.js?v=19"></script>
-    <script src="src/app.js?v=20"></script>
-    <script src="src/mybk-client.js?v=19"></script>
-    <script src="src/mybk-import.js?v=19"></script>
+    <script src="src/parser.js?v=21"></script>
+    <script src="src/optimizer_model.js?v=21"></script>
+    <script src="src/google-calendar.js?v=21"></script>
+    <script src="src/app.js?v=21"></script>
+    <script src="src/mybk-client.js?v=21"></script>
+    <script src="src/mybk-import.js?v=21"></script>
   </body>
 </html>
