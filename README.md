@@ -58,11 +58,11 @@ bk-schedule-optimizer/
 
 ## 🛠️ Hướng Dẫn Sử Dụng
 
-Trang đang chạy tại: https://phuocnguyenwork-cloud.github.io/bk-schedule-optimizer/
+Trang đang chạy tại: https://bk-schedule-optimizer-rho.vercel.app/
 
 ### Cách 1: Lấy lịch tự động từ MyBK (khuyên dùng)
 
-1. Mở [install.html](https://phuocnguyenwork-cloud.github.io/bk-schedule-optimizer/install.html), kéo nút **"Lấy lịch MyBK"** lên thanh dấu trang (làm một lần).
+1. Mở [install.html](https://bk-schedule-optimizer-rho.vercel.app/install.html), kéo nút **"Lấy lịch MyBK"** lên thanh dấu trang (làm một lần).
 2. Vào MyBK, đăng nhập, mở **Đăng ký môn học → Hiệu chỉnh môn học**, rồi bấm nút vừa cài.
 3. Tool tự mở và kết nối. Bấm **"Lấy các môn đã đăng ký"** hoặc nhập thêm mã môn để lấy mọi nhóm lớp.
 
@@ -85,7 +85,7 @@ Sao chép bảng lịch của từng môn từ MyBK, dán vào ô nhập liệu 
 Nút bookmarklet gắn cứng địa chỉ tool. Khi đổi địa chỉ (đổi tên repo, tên miền...) phải build lại và người dùng phải cài lại nút:
 
 ```bash
-python bridge/build.py --tool-url https://phuocnguyenwork-cloud.github.io/bk-schedule-optimizer/index.html --out .
+python bridge/build.py --tool-url https://bk-schedule-optimizer-rho.vercel.app/ --out .
 ```
 
 ### Kiểm thử
