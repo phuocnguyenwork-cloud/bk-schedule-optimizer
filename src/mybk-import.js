@@ -14,6 +14,207 @@
 
   const RE_COURSE_CODE = /^[A-Z]{2}\d{3,5}[A-Z]?$/;
   const RE_GROUP_CODE = /^[A-Za-z]+\d+(?:_[A-Za-z]*\d+)?$/;
+  const CAPACITY_WATCH_KEY = 'BK_MyBK_CAPACITY_WATCHES';
+  const CAPACITY_POLL_INTERVAL_MS = 60 * 1000;
+
+  let watchedGroups = loadCapacityWatches();
+  let bridge = null;
+  let monitorTimer = null;
+  let monitorBusy = false;
+  let monitorStatusNode = null;
+
+  function loadCapacityWatches() {
+    try {
+      const raw = global.localStorage && global.localStorage.getItem(CAPACITY_WATCH_KEY);
+      const saved = JSON.parse(raw || '[]');
+      if (!Array.isArray(saved)) return [];
+      return saved.filter((watch) => watch && RE_COURSE_CODE.test(String(watch.courseCode || '').toUpperCase())
+        && RE_GROUP_CODE.test(String(watch.groupCode || '')))
+        .map((watch) => ({
+          courseCode: String(watch.courseCode).toUpperCase(),
+          groupCode: String(watch.groupCode),
+          courseName: String(watch.courseName || watch.courseCode).slice(0, 120),
+          enrolled: Number.isFinite(Number(watch.enrolled)) ? Number(watch.enrolled) : null,
+          capacity: Number.isFinite(Number(watch.capacity)) ? Number(watch.capacity) : null,
+        }));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveCapacityWatches() {
+    try {
+      if (global.localStorage) global.localStorage.setItem(CAPACITY_WATCH_KEY, JSON.stringify(watchedGroups));
+    } catch (e) {
+      console.warn('[MyBKImport] Không thể lưu danh sách theo dõi:', e.message);
+    }
+  }
+
+  function isCapacityWatched(courseCode, groupCode) {
+    const code = String(courseCode || '').toUpperCase();
+    return watchedGroups.some((watch) => watch.courseCode === code && watch.groupCode === String(groupCode || ''));
+  }
+
+  function getCapacityWatches() {
+    return watchedGroups.map((watch) => ({ ...watch }));
+  }
+
+  function updateCapacityMonitorStatus(message) {
+    if (!monitorStatusNode) return;
+    if (watchedGroups.length === 0) {
+      monitorStatusNode.hidden = true;
+      monitorStatusNode.textContent = '';
+      return;
+    }
+
+    monitorStatusNode.hidden = false;
+    if (message) {
+      monitorStatusNode.textContent = message;
+    } else if (!bridge) {
+      monitorStatusNode.textContent = `${watchedGroups.length} lớp đã lưu. Mở BK Schedule bằng bookmarklet trên MyBK để bắt đầu theo dõi.`;
+    } else {
+      monitorStatusNode.textContent = `Đang theo dõi ${watchedGroups.length} lớp; kiểm tra MyBK mỗi phút.`;
+    }
+  }
+
+  function notifyCapacityAvailable(watch, group) {
+    const title = `Có chỗ trống: ${watch.courseCode} · ${watch.groupCode}`;
+    const body = `${watch.courseName} — sĩ số ${group.enrolled}/${group.capacity}.`;
+    let sent = false;
+
+    if (global.Notification && global.Notification.permission === 'granted') {
+      try {
+        const notification = new global.Notification(title, {
+          body,
+          tag: `bk-slot-${watch.courseCode}-${watch.groupCode}`,
+        });
+        notification.onclick = function () {
+          try { global.focus(); } catch (e) {}
+          notification.close();
+        };
+        sent = true;
+      } catch (e) {
+        console.warn('[MyBKImport] Không thể hiện notification:', e.message);
+      }
+    }
+
+    if (!sent && typeof global.showToast === 'function') {
+      global.showToast(`${title}. ${body}`, false);
+    }
+  }
+
+  async function checkCapacityWatches() {
+    if (!bridge || monitorBusy || watchedGroups.length === 0) return;
+    const currentBridge = bridge;
+    const watches = watchedGroups.map((watch) => ({ ...watch }));
+    const courseCodes = [...new Set(watches.map((watch) => watch.courseCode))];
+
+    monitorBusy = true;
+    updateCapacityMonitorStatus(`Đang kiểm tra ${watches.length} lớp được chọn...`);
+    try {
+      const results = await currentBridge.courses(courseCodes);
+      const resultByCode = new Map(results.map((result) => [String(result.code).toUpperCase(), result]));
+      const updates = [];
+      const opened = [];
+      const errors = [];
+
+      watches.forEach((watch) => {
+        if (!isCapacityWatched(watch.courseCode, watch.groupCode)) return;
+        const result = resultByCode.get(watch.courseCode);
+        if (!result || result.error || !result.course) {
+          errors.push(`${watch.courseCode}: ${(result && result.error) || 'không nhận được dữ liệu'}`);
+          return;
+        }
+
+        const group = (result.course.groups || []).find((item) => item.group === watch.groupCode);
+        if (!group || typeof group.enrolled !== 'number' || typeof group.capacity !== 'number') {
+          errors.push(`${watch.courseCode} ${watch.groupCode}: chưa đọc được sĩ số`);
+          return;
+        }
+
+        const update = {
+          courseCode: watch.courseCode,
+          groupCode: watch.groupCode,
+          enrolled: group.enrolled,
+          capacity: group.capacity,
+        };
+        updates.push(update);
+        if (group.capacity > 0 && group.enrolled < group.capacity) opened.push({ watch, group, update });
+      });
+
+      if (opened.length) {
+        const openedKeys = new Set(opened.map(({ watch }) => `${watch.courseCode}:${watch.groupCode}`));
+        watchedGroups = watchedGroups.filter((watch) => !openedKeys.has(`${watch.courseCode}:${watch.groupCode}`));
+        saveCapacityWatches();
+        opened.forEach(({ watch, group }) => notifyCapacityAvailable(watch, group));
+      }
+
+      if (updates.length && typeof global.updateMonitoredClassCounts === 'function') {
+        global.updateMonitoredClassCounts(updates);
+      }
+
+      if (opened.length) {
+        updateCapacityMonitorStatus(`Đã có chỗ ở ${opened.length} lớp; các lớp đó đã được gỡ khỏi danh sách theo dõi.`);
+        if (watchedGroups.length === 0) stopCapacityMonitor();
+      } else if (errors.length) {
+        updateCapacityMonitorStatus(`Chưa kiểm tra được một số lớp: ${errors.slice(0, 2).join(' · ')}. Sẽ thử lại ở lượt sau.`);
+      } else {
+        updateCapacityMonitorStatus();
+      }
+    } catch (e) {
+      updateCapacityMonitorStatus(`Chưa kiểm tra được sĩ số: ${e.message}. Sẽ thử lại ở lượt sau.`);
+    } finally {
+      monitorBusy = false;
+    }
+  }
+
+  function stopCapacityMonitor() {
+    if (monitorTimer) {
+      global.clearInterval(monitorTimer);
+      monitorTimer = null;
+    }
+  }
+
+  function updateCapacityMonitorLoop() {
+    if (!bridge || watchedGroups.length === 0) {
+      stopCapacityMonitor();
+      updateCapacityMonitorStatus();
+      return;
+    }
+    if (!monitorTimer) {
+      checkCapacityWatches();
+      monitorTimer = global.setInterval(checkCapacityWatches, CAPACITY_POLL_INTERVAL_MS);
+    }
+    updateCapacityMonitorStatus();
+  }
+
+  function toggleCapacityWatch(watch) {
+    const courseCode = String(watch.courseCode || '').toUpperCase();
+    const groupCode = String(watch.groupCode || '');
+    const existingIndex = watchedGroups.findIndex((item) => item.courseCode === courseCode && item.groupCode === groupCode);
+    if (existingIndex >= 0) {
+      watchedGroups.splice(existingIndex, 1);
+      saveCapacityWatches();
+      updateCapacityMonitorLoop();
+      return false;
+    }
+
+    const enrolled = Number(watch.enrolled);
+    const capacity = Number(watch.capacity);
+    if (!RE_COURSE_CODE.test(courseCode) || !RE_GROUP_CODE.test(groupCode)
+      || !Number.isFinite(enrolled) || !Number.isFinite(capacity) || capacity <= 0 || enrolled < capacity) return false;
+
+    watchedGroups.push({
+      courseCode,
+      groupCode,
+      courseName: String(watch.courseName || courseCode).slice(0, 120),
+      enrolled,
+      capacity,
+    });
+    saveCapacityWatches();
+    updateCapacityMonitorLoop();
+    return true;
+  }
 
   // ──────────────────────────────────────────────
   // 1. Chuyển đổi dữ liệu
@@ -116,13 +317,14 @@
     if (!panel || !global.MyBKBridge) return;
 
     const $status = $('mybkStatus');
+    monitorStatusNode = $('mybkMonitorStatus');
     const $actions = $('mybkActions');
     const $help = $('mybkHelp');
     const $btnReg = $('btnMybkRegistered');
     const $btnExtra = $('btnMybkExtra');
     const $extra = $('mybkExtra');
     const $file = $('mybkFile');
-    let bridge = null;
+    updateCapacityMonitorStatus();
 
     const toast = (m, isErr) => (typeof showToast === 'function' ? showToast(m, isErr) : console.log(m));
 
@@ -204,13 +406,17 @@
     global.MyBKBridge.connect({
       requestTimeoutMs: 0,
       onDisconnect: () => {
-        bridge = null; $actions.hidden = true; $help.hidden = false;
+        bridge = null;
+        stopCapacityMonitor();
+        updateCapacityMonitorStatus();
+        $actions.hidden = true; $help.hidden = false;
         setStatus('Tab MyBK đã đóng. Hãy reset trang MyBK và bấm lại bookmarklet.', 'err');
       },
     }).then((b) => {
       bridge = b;
       $actions.hidden = false;
       setBusy(false);
+      updateCapacityMonitorLoop();
       setStatus(b.hasDot ? 'Đã kết nối với MyBK' : 'Đã kết nối, nhưng tab MyBK chưa mở trang Hiệu chỉnh môn học (môn đã đăng ký vẫn lấy được, tìm môn khác có thể thất bại)', b.hasDot ? 'ok' : 'warn');
     }).catch((e) => {
       setStatus('Không kết nối được tab MyBK (' + e.message + '). Hãy bấm lại nút trên trang MyBK.', 'err');
@@ -223,7 +429,14 @@
     else initMyBKPanel();
   }
 
-  const api = { convertCourses, dayToNumber, weeksToRaw };
+  const api = {
+    convertCourses,
+    dayToNumber,
+    weeksToRaw,
+    getCapacityWatches,
+    isCapacityWatched,
+    toggleCapacityWatch,
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.MyBKImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);

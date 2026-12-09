@@ -402,6 +402,20 @@ textarea {
   display: none;
 }
 
+.mybk-monitor-status {
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mybk-monitor-status[hidden] {
+  display: none;
+}
+
 .mybk-extra-row {
   display: flex;
   align-items: center;
@@ -834,6 +848,22 @@ textarea {
 .btn-group-toggle--on {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.btn-watch-slot {
+  padding: 3px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-card);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-watch-slot:hover,
+.btn-watch-slot--active {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
 }
 
 .group-card__capacity {

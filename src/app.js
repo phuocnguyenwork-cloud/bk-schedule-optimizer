@@ -577,6 +577,12 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
   const course = allCourses[idx];
   if (!course) return;
 
+  const expandedGroupCodes = new Set(
+    Array.from($resultContent.querySelectorAll('.group-card--expanded'))
+      .filter((card) => card.dataset.courseCode === course.code)
+      .map((card) => card.dataset.groupCode)
+  );
+
   const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
   const filteredGroups = filterGroupsByType(course);
   const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
@@ -629,10 +635,21 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
 
   $resultContent.innerHTML = filteredGroups
     .map((group, gIdx) => {
-      const isFull = group.enrolled >= group.capacity;
+      const capacity = Number(group.capacity);
+      const enrolled = Number(group.enrolled);
+      const hasKnownCapacity = Number.isFinite(capacity) && capacity > 0 && Number.isFinite(enrolled);
+      const isFull = hasKnownCapacity && enrolled >= capacity;
+      const isWatched = Boolean(window.MyBKImport?.isCapacityWatched?.(course.code, group.groupCode));
       const capacityClass = isFull ? 'capacity--full' : 'capacity--avail';
       const langClass = group.language === 'V' ? 'lang--vi' : 'lang--en';
       const langLabel = group.language === 'V' ? 'VN' : 'EN';
+      const watchButtonHtml = isFull || isWatched
+        ? `<button type="button" class="btn-watch-slot ${isWatched ? 'btn-watch-slot--active' : ''}"
+                   onclick="event.stopPropagation(); toggleCapacityWatch(${idx}, '${escapeHtml(group.groupCode)}')"
+                   title="${isWatched ? 'Dừng theo dõi lớp này' : 'Báo khi lớp có chỗ trống'}">
+             ${isWatched ? 'Dừng theo dõi' : 'Báo khi có chỗ'}
+           </button>`
+        : '';
 
       const scheduleRows = group.schedules
         .map((s) => {
@@ -661,7 +678,10 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
         : 'Nhóm này sẽ được dùng để xếp lịch. Bấm để bỏ qua.';
 
       return `
-        <div class="group-card ${isGroupDisabled ? 'group-card--disabled' : ''}" id="group-${idx}-${gIdx}">
+        <div class="group-card ${isGroupDisabled ? 'group-card--disabled' : ''} ${expandedGroupCodes.has(group.groupCode) ? 'group-card--expanded' : ''}"
+             id="group-${idx}-${gIdx}"
+             data-course-code="${escapeHtml(course.code)}"
+             data-group-code="${escapeHtml(group.groupCode)}">
           <div class="group-card__header" onclick="toggleGroup('group-${idx}-${gIdx}')">
             <div class="group-card__left">
               <span class="group-card__code">${escapeHtml(group.groupCode)}</span>
@@ -669,6 +689,7 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
               <span class="group-card__lt-bt">LT: ${escapeHtml(group.theoryGroup)} · BT: ${escapeHtml(group.practiceGroup)}</span>
             </div>
             <div class="group-card__right">
+              ${watchButtonHtml}
               <button type="button" class="btn-group-toggle ${toggleBtnClass}"
                       onclick="event.stopPropagation(); toggleCourseGroup(${idx}, '${escapeHtml(group.groupCode)}')"
                       title="${toggleBtnTitle}">
@@ -704,6 +725,44 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
   if (scroll) {
     $resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+}
+
+async function toggleCapacityWatch(courseIdx, groupCode) {
+  const course = allCourses[courseIdx];
+  const group = course && course.classGroups.find((item) => item.groupCode === groupCode);
+  const monitor = window.MyBKImport;
+  if (!course || !group || !monitor) return;
+
+  const isWatched = monitor.isCapacityWatched(course.code, group.groupCode);
+  if (!isWatched && typeof window.Notification !== 'undefined' && window.Notification.permission === 'default') {
+    try { await window.Notification.requestPermission(); } catch (e) {}
+  }
+
+  const nowWatched = monitor.toggleCapacityWatch({
+    courseCode: course.code,
+    courseName: course.name,
+    groupCode: group.groupCode,
+    enrolled: Number(group.enrolled),
+    capacity: Number(group.capacity),
+  });
+
+  if (!isWatched && !nowWatched) {
+    showToast('Lớp này không còn đầy hoặc chưa có dữ liệu sĩ số để theo dõi.', true);
+    renderCourseDetail(courseIdx, { scroll: false });
+    return;
+  }
+
+  if (nowWatched) {
+    if (typeof window.Notification === 'undefined' || window.Notification.permission !== 'granted') {
+      showToast('Đã lưu theo dõi. Hãy cho phép thông báo trình duyệt để nhận báo khi có chỗ.', true);
+    } else {
+      showToast(`Đang theo dõi ${course.code} · ${group.groupCode}.`);
+    }
+  } else {
+    showToast(`Đã dừng theo dõi ${course.code} · ${group.groupCode}.`);
+  }
+
+  renderCourseDetail(courseIdx, { scroll: false });
 }
 
 function updateHeaderStats() {
@@ -1768,6 +1827,26 @@ function upsertCourses(newCourses) {
   return { added, updated };
 }
 
+function updateMonitoredClassCounts(updates) {
+  let changed = false;
+  (updates || []).forEach((update) => {
+    const course = allCourses.find((item) => item.code === update.courseCode);
+    const group = course && course.classGroups.find((item) => item.groupCode === update.groupCode);
+    if (!group || !Number.isFinite(update.enrolled) || !Number.isFinite(update.capacity)) return;
+    if (group.enrolled === update.enrolled && group.capacity === update.capacity) return;
+    group.enrolled = update.enrolled;
+    group.capacity = update.capacity;
+    changed = true;
+  });
+
+  if (!changed) return;
+  renderCoursesList();
+  if (activeCourseIndex !== null && allCourses[activeCourseIndex]) {
+    renderCourseDetail(activeCourseIndex, { scroll: false });
+  }
+  StateManager.save();
+}
+
 // ──────────────────────────────────────────────
 // Google Calendar Modal Controller
 // ──────────────────────────────────────────────
@@ -1951,9 +2030,11 @@ function closeManualGuideModal() {
 window.selectCourse = selectCourse;
 window.removeCourse = removeCourse;
 window.toggleGroup = toggleGroup;
+window.toggleCapacityWatch = toggleCapacityWatch;
 window.selectResult = selectResult;
 window.clearAllCourses = clearAllCourses;
 window.upsertCourses = upsertCourses;
+window.updateMonitoredClassCounts = updateMonitoredClassCounts;
 window.openOptimizeGroupPicker = openOptimizeGroupPicker;
 window.closeOptimizeGroupPicker = closeOptimizeGroupPicker;
 window.applyGroupSwapInResult = applyGroupSwapInResult;
