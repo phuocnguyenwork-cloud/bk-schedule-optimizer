@@ -573,15 +573,27 @@ function filterGroupsByType(course, globalFilters = getGlobalTypeFilters()) {
   });
 }
 
-function getRegisteredGroupCodes(course) {
+function getGroupTypeFromCode(groupCode) {
+  const code = String(groupCode || '').toUpperCase();
+  if (code.startsWith('CC')) return 'CC';
+  if (code.startsWith('TN')) return 'TN';
+  if (code.startsWith('L')) return 'L';
+  if (code.startsWith('A')) return 'A';
+  return null;
+}
+
+function getRegisteredGroupTypes(course) {
   return (course.classGroups || [])
     .filter((group) => group.registered === true)
-    .map((group) => group.groupCode);
+    .map((group) => getGroupTypeFromCode(group.groupCode))
+    .filter(Boolean)
+    .filter((type, index, types) => types.indexOf(type) === index)
+    .sort();
 }
 
 function isUsingRegisteredGroupDefault(course) {
-  const registeredCodes = getRegisteredGroupCodes(course);
-  if (registeredCodes.length === 0) return false;
+  const registeredTypes = getRegisteredGroupTypes(course);
+  if (registeredTypes.length === 0) return false;
   if (typeof course.useRegisteredGroupDefault === 'boolean') return course.useRegisteredGroupDefault;
 
   const hasCustomTypeFilter = Array.isArray(course.allowedGroupTypes) && course.allowedGroupTypes.length > 0;
@@ -592,8 +604,8 @@ function isUsingRegisteredGroupDefault(course) {
 function filterCourseGroups(course, globalFilters = getGlobalTypeFilters()) {
   const typeFiltered = filterGroupsByType(course, globalFilters);
   if (!isUsingRegisteredGroupDefault(course)) return typeFiltered;
-  const registeredCodes = new Set(getRegisteredGroupCodes(course));
-  return typeFiltered.filter((group) => registeredCodes.has(group.groupCode));
+  const registeredTypes = new Set(getRegisteredGroupTypes(course));
+  return typeFiltered.filter((group) => registeredTypes.has(getGroupTypeFromCode(group.groupCode)));
 }
 
 function renderCourseDetail(idx, { scroll = true } = {}) {
@@ -607,7 +619,7 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
   );
 
   const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
-  const registeredGroupCodes = getRegisteredGroupCodes(course);
+  const registeredGroupTypes = getRegisteredGroupTypes(course);
   const usesRegisteredGroupDefault = isUsingRegisteredGroupDefault(course);
   const filteredGroups = filterCourseGroups(course);
   const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
@@ -621,19 +633,20 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
     return `<button class="filter-pill ${isActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, '${type}')">${escapeHtml(type)} (${countForType})</button>`;
   }).join('');
 
-  const registeredFilterHtml = registeredGroupCodes.length > 0
+  const registeredTypeLabel = registeredGroupTypes.join(', ');
+  const registeredFilterHtml = registeredGroupTypes.length > 0
     ? `<button type="button" class="filter-pill ${usesRegisteredGroupDefault ? 'filter-pill--active' : ''}"
                onclick="event.stopPropagation(); setCourseRegisteredGroupFilter(${idx})"
-               title="Chỉ xét mã nhóm lớp đã đăng ký trên MyBK">
-         Đã đăng ký (${registeredGroupCodes.length})
+               title="Chỉ xét các nhóm thuộc loại mã đã đăng ký trên MyBK">
+         Loại đã đăng ký: ${escapeHtml(registeredTypeLabel)}
        </button>`
     : '';
   const isAllActive = !hasCustomFilter && !usesRegisteredGroupDefault;
   const registeredHint = usesRegisteredGroupDefault
-    ? '<span class="filter-pill-hint">Mặc định đang xét đúng mã nhóm đã đăng ký trên MyBK. Chọn Tất cả hoặc một loại nhóm để mở rộng.</span>'
+    ? `<span class="filter-pill-hint">Mặc định xét mọi nhóm loại ${escapeHtml(registeredTypeLabel)}; ví dụ đăng ký L01 thì các nhóm L01, L02 đều được xét. Chọn Tất cả hoặc loại khác để mở rộng.</span>`
     : '';
   const noRegisteredMatchWarning = usesRegisteredGroupDefault && filteredGroups.length === 0
-    ? '<span class="filter-pill-warning">Không có nhóm đã đăng ký khớp bộ lọc chung. Chọn Tất cả để xem các nhóm khác.</span>'
+    ? '<span class="filter-pill-warning">Không có nhóm thuộc loại đã đăng ký khớp bộ lọc chung. Chọn Tất cả để xem các nhóm khác.</span>'
     : '';
   const resetDisabledHtml = disabledSet.size > 0
     ? `<button type="button" class="filter-pill filter-pill--reset" onclick="event.stopPropagation(); resetCourseDisabledGroups(${idx})" title="Bật lại các nhóm lớp đã bỏ qua">Bật lại tất cả (${disabledSet.size} đã bỏ)</button>`
@@ -922,7 +935,7 @@ function setCourseGroupFilter(courseIdx, type) {
 
 function setCourseRegisteredGroupFilter(courseIdx) {
   const course = allCourses[courseIdx];
-  if (!course || getRegisteredGroupCodes(course).length === 0) return;
+  if (!course || getRegisteredGroupTypes(course).length === 0) return;
   course.allowedGroupTypes = null;
   course.useRegisteredGroupDefault = true;
   renderCourseDetail(courseIdx, { scroll: false });
