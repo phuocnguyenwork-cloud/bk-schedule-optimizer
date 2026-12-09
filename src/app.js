@@ -573,6 +573,29 @@ function filterGroupsByType(course, globalFilters = getGlobalTypeFilters()) {
   });
 }
 
+function getRegisteredGroupCodes(course) {
+  return (course.classGroups || [])
+    .filter((group) => group.registered === true)
+    .map((group) => group.groupCode);
+}
+
+function isUsingRegisteredGroupDefault(course) {
+  const registeredCodes = getRegisteredGroupCodes(course);
+  if (registeredCodes.length === 0) return false;
+  if (typeof course.useRegisteredGroupDefault === 'boolean') return course.useRegisteredGroupDefault;
+
+  const hasCustomTypeFilter = Array.isArray(course.allowedGroupTypes) && course.allowedGroupTypes.length > 0;
+  const hasManualGroupFilter = Array.isArray(course.disabledGroupCodes) && course.disabledGroupCodes.length > 0;
+  return !hasCustomTypeFilter && !hasManualGroupFilter;
+}
+
+function filterCourseGroups(course, globalFilters = getGlobalTypeFilters()) {
+  const typeFiltered = filterGroupsByType(course, globalFilters);
+  if (!isUsingRegisteredGroupDefault(course)) return typeFiltered;
+  const registeredCodes = new Set(getRegisteredGroupCodes(course));
+  return typeFiltered.filter((group) => registeredCodes.has(group.groupCode));
+}
+
 function renderCourseDetail(idx, { scroll = true } = {}) {
   const course = allCourses[idx];
   if (!course) return;
@@ -584,7 +607,9 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
   );
 
   const hasCustomFilter = course.allowedGroupTypes && course.allowedGroupTypes.length > 0;
-  const filteredGroups = filterGroupsByType(course);
+  const registeredGroupCodes = getRegisteredGroupCodes(course);
+  const usesRegisteredGroupDefault = isUsingRegisteredGroupDefault(course);
+  const filteredGroups = filterCourseGroups(course);
   const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
   const activeForOptimizeCount = filteredGroups.filter(g => !disabledSet.has(g.groupCode)).length;
 
@@ -596,7 +621,20 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
     return `<button class="filter-pill ${isActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, '${type}')">${escapeHtml(type)} (${countForType})</button>`;
   }).join('');
 
-  const isAllActive = !hasCustomFilter;
+  const registeredFilterHtml = registeredGroupCodes.length > 0
+    ? `<button type="button" class="filter-pill ${usesRegisteredGroupDefault ? 'filter-pill--active' : ''}"
+               onclick="event.stopPropagation(); setCourseRegisteredGroupFilter(${idx})"
+               title="Chỉ xét mã nhóm lớp đã đăng ký trên MyBK">
+         Đã đăng ký (${registeredGroupCodes.length})
+       </button>`
+    : '';
+  const isAllActive = !hasCustomFilter && !usesRegisteredGroupDefault;
+  const registeredHint = usesRegisteredGroupDefault
+    ? '<span class="filter-pill-hint">Mặc định đang xét đúng mã nhóm đã đăng ký trên MyBK. Chọn Tất cả hoặc một loại nhóm để mở rộng.</span>'
+    : '';
+  const noRegisteredMatchWarning = usesRegisteredGroupDefault && filteredGroups.length === 0
+    ? '<span class="filter-pill-warning">Không có nhóm đã đăng ký khớp bộ lọc chung. Chọn Tất cả để xem các nhóm khác.</span>'
+    : '';
   const resetDisabledHtml = disabledSet.size > 0
     ? `<button type="button" class="filter-pill filter-pill--reset" onclick="event.stopPropagation(); resetCourseDisabledGroups(${idx})" title="Bật lại các nhóm lớp đã bỏ qua">Bật lại tất cả (${disabledSet.size} đã bỏ)</button>`
     : '';
@@ -607,11 +645,14 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
   const groupFilterHtml = `
     <div class="result-group-filter">
       <span class="result-group-filter__label">Nhóm xếp lịch:</span>
+      ${registeredFilterHtml}
       <button type="button" class="filter-pill ${isAllActive ? 'filter-pill--active' : ''}" onclick="event.stopPropagation(); setCourseGroupFilter(${idx}, null)">Tất cả</button>
       ${pillsHtml}
       ${resetDisabledHtml}
       ${filteredGroups.length === 0 && hasCustomFilter ? '<span class="filter-pill-warning">0 nhóm khả dụng</span>' : ''}
       ${noActiveWarning}
+      ${noRegisteredMatchWarning}
+      ${registeredHint}
     </div>
   `;
 
@@ -685,6 +726,7 @@ function renderCourseDetail(idx, { scroll = true } = {}) {
           <div class="group-card__header" onclick="toggleGroup('group-${idx}-${gIdx}')">
             <div class="group-card__left">
               <span class="group-card__code">${escapeHtml(group.groupCode)}</span>
+              ${group.registered ? '<span class="group-card__registered">Đã đăng ký</span>' : ''}
               <span class="group-card__lang ${langClass}">${langLabel}</span>
               <span class="group-card__lt-bt">LT: ${escapeHtml(group.theoryGroup)} · BT: ${escapeHtml(group.practiceGroup)}</span>
             </div>
@@ -850,6 +892,7 @@ function getGroupTypesForCourse(course) {
 function setCourseGroupFilter(courseIdx, type) {
   const course = allCourses[courseIdx];
   if (!course) return;
+  course.useRegisteredGroupDefault = false;
 
   if (type === null) {
     // Reset về bộ lọc chung
@@ -877,6 +920,16 @@ function setCourseGroupFilter(courseIdx, type) {
   StateManager.save();
 }
 
+function setCourseRegisteredGroupFilter(courseIdx) {
+  const course = allCourses[courseIdx];
+  if (!course || getRegisteredGroupCodes(course).length === 0) return;
+  course.allowedGroupTypes = null;
+  course.useRegisteredGroupDefault = true;
+  renderCourseDetail(courseIdx, { scroll: false });
+  renderCoursesList();
+  StateManager.save();
+}
+
 /**
  * Bật/tắt một nhóm lớp cụ thể (theo groupCode) cho việc xếp lịch của một môn.
  * @param {number} courseIdx
@@ -885,6 +938,7 @@ function setCourseGroupFilter(courseIdx, type) {
 function toggleCourseGroup(courseIdx, groupCode) {
   const course = allCourses[courseIdx];
   if (!course) return;
+  if (isUsingRegisteredGroupDefault(course)) course.useRegisteredGroupDefault = false;
 
   if (!Array.isArray(course.disabledGroupCodes)) {
     course.disabledGroupCodes = [];
@@ -917,6 +971,7 @@ function resetCourseDisabledGroups(courseIdx) {
 
 // Expose globally for inline onclick handlers
 window.setCourseGroupFilter = setCourseGroupFilter;
+window.setCourseRegisteredGroupFilter = setCourseRegisteredGroupFilter;
 window.toggleCourseGroup = toggleCourseGroup;
 window.resetCourseDisabledGroups = resetCourseDisabledGroups;
 
@@ -1002,12 +1057,12 @@ function handleOptimize() {
   $btnOptimize.disabled = true;
   $btnOptimize.textContent = 'Đang tối ưu...';
 
-  // Lọc nhóm lớp theo loại (A, L, CC, TN) và loại trừ các nhóm lớp cụ thể đã tắt ở từng môn
+  // Lọc theo loại nhóm, mặc định giữ đúng nhóm đã đăng ký trên MyBK, rồi bỏ các nhóm đã tắt.
   const globalFilters = getGlobalTypeFilters();
 
   const filteredCourses = allCourses.map(course => {
     const disabledSet = new Set(Array.isArray(course.disabledGroupCodes) ? course.disabledGroupCodes : []);
-    const filteredGroups = filterGroupsByType(course, globalFilters)
+    const filteredGroups = filterCourseGroups(course, globalFilters)
       .filter(group => !disabledSet.has(group.groupCode));
     return { ...course, classGroups: filteredGroups };
   });
@@ -1821,8 +1876,7 @@ function clearAllCourses() {
 
 /**
  * Thêm môn mới hoặc cập nhật môn đã có (cùng mã) bằng dữ liệu mới nhất.
- * Với môn đã có: giữ nguyên lựa chọn lọc nhóm lớp của người dùng
- * (allowedGroupTypes, disabledGroupCodes) để không mất cấu hình khi lấy lại dữ liệu.
+ * Với môn đã có: giữ nguyên lựa chọn lọc nhóm lớp của người dùng khi lấy lại dữ liệu.
  *
  * @param {object[]} newCourses - Course đúng mô hình của parser.js
  * @returns {{added: number, updated: number}}
@@ -1839,6 +1893,9 @@ function upsertCourses(newCourses) {
     } else {
       const old = allCourses[idx];
       if (old.allowedGroupTypes) course.allowedGroupTypes = old.allowedGroupTypes;
+      if (typeof old.useRegisteredGroupDefault === 'boolean') {
+        course.useRegisteredGroupDefault = old.useRegisteredGroupDefault;
+      }
       if (Array.isArray(old.disabledGroupCodes)) {
         course.disabledGroupCodes = old.disabledGroupCodes.filter((code) =>
           course.classGroups.some((g) => g.groupCode === code));

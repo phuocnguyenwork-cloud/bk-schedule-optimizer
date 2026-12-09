@@ -810,6 +810,12 @@ textarea {
   color: var(--warn);
 }
 
+.filter-pill-hint {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
 .result-content {
   display: flex;
   flex-direction: column;
@@ -852,6 +858,15 @@ textarea {
 .group-card__code {
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   font-size: 13px;
+  font-weight: 600;
+}
+
+.group-card__registered {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--success) 10%, var(--bg-card));
+  color: var(--success);
+  font-size: 10.5px;
   font-weight: 600;
 }
 
