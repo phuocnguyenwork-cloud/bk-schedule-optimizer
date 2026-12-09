@@ -1622,6 +1622,7 @@ function renderTimetableGrid(groups, options = {}) {
           }
           blocks[`${s.dayOfWeek}_${startP}`] = {
             courseCode: g.courseCode,
+            courseName: g.courseName || g.courseCode,
             groupCode: g.groupCode,
             room: s.room || '',
             campus: s.campus || '',
@@ -1637,6 +1638,7 @@ function renderTimetableGrid(groups, options = {}) {
               occupied[key] = true;
               blocks[key] = {
                 courseCode: g.courseCode,
+                courseName: g.courseName || g.courseCode,
                 groupCode: g.groupCode,
                 room: s.room || '',
                 campus: s.campus || '',
@@ -1673,6 +1675,8 @@ function renderTimetableGrid(groups, options = {}) {
       const block = blocks[key];
       if (block) {
         const isPicked = block.courseCode === activePickerCourseCode;
+        const courseName = block.courseName || block.courseCode;
+        const courseTitle = `${block.courseCode} · ${courseName} · ${block.groupCode}`;
         const roomStr = block.room ? escapeHtml(block.room) : '';
         const csStr = block.campus ? `CS${escapeHtml(block.campus)}` : '';
         const locStr = [roomStr, csStr].filter(Boolean).join(' · ');
@@ -1680,9 +1684,12 @@ function renderTimetableGrid(groups, options = {}) {
         html += `<td class="timetable__cell timetable__cell--block" rowspan="${block.span}">
           <div class="timetable-block ${isPicked ? 'timetable-block--selected' : ''}"
                onclick="openOptimizeGroupPicker('${escapeHtml(block.courseCode)}')"
-               title="Nhấn để đổi nhóm lớp cho môn ${escapeHtml(block.courseCode)}"
+               title="${escapeHtml(courseTitle)} · Nhấn để đổi nhóm lớp"
                style="--c-color: ${block.colorVar}">
-            <div class="timetable-block__code">${escapeHtml(block.courseCode)}</div>
+            <div class="timetable-block__heading">
+              <span class="timetable-block__code">${escapeHtml(block.courseCode)}</span>
+              <span class="timetable-block__name">${escapeHtml(courseName)}</span>
+            </div>
             <div class="timetable-block__group">${escapeHtml(block.groupCode)}</div>
             ${block.practiceLabel ? `<div class="timetable-block__type">${escapeHtml(block.practiceLabel)}</div>` : ''}
             ${locStr ? `<div class="timetable-block__loc">${locStr}</div>` : ''}
