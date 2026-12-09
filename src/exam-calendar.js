@@ -15,6 +15,19 @@
     duration: ['tongsophut'],
     updatedAt: ['capnhatcuoicungvaoluc'],
   };
+  const MYBK_COLUMN_ORDER = {
+    semester: 0,
+    subject: 1,
+    groupCode: 2,
+    examDate: 3,
+    examType: 4,
+    campus: 5,
+    room: 6,
+    weekday: 7,
+    startTime: 8,
+    duration: 9,
+    updatedAt: 10,
+  };
 
   function cleanCell(value) {
     return String(value || '')
@@ -51,6 +64,19 @@
     const map = makeColumnMap(headers);
     return Number.isInteger(map.subject) && Number.isInteger(map.examDate)
       && Number.isInteger(map.startTime) && Number.isInteger(map.duration);
+  }
+
+  function isLooseExamHeader(line) {
+    const normalized = normalizeHeader(line);
+    return normalized.includes('monhoc') && normalized.includes('ngaythi')
+      && normalized.includes('giobatdau') && normalized.includes('tongsophut');
+  }
+
+  function parseLooseExamRow(line) {
+    const clean = cleanCell(line).replace(/\\t/g, ' ').replace(/\\+\s*$/, '').replace(/^[>*\s]+/, '');
+    const match = /^(\d{5,6})\s+([A-Z]{2,}\d{3,5}[A-Z]?\s*[-–—:]\s+.+?)\s+([^\s]+)\s+(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)\s+([2-8])\s+(\d{1,2}\s*(?:g|:)\s*\d{2})\s+(\d+)\s*(.*)$/i.exec(clean);
+    if (!match) return null;
+    return [match[1], match[2], match[3], match[4], match[5], match[6], match[7], match[8], match[9], match[10], match[11]];
   }
 
   function tableToTsv(html) {
@@ -159,12 +185,19 @@
     const lines = source.replace(/\r/g, '').split('\n');
     let headerIndex = -1;
     let columnMap = null;
+    let looseMode = false;
 
     for (let i = 0; i < lines.length; i++) {
       const cells = splitLine(lines[i]);
       if (isExamHeader(cells)) {
         headerIndex = i;
         columnMap = makeColumnMap(cells);
+        break;
+      }
+      if (isLooseExamHeader(lines[i])) {
+        headerIndex = i;
+        columnMap = MYBK_COLUMN_ORDER;
+        looseMode = true;
         break;
       }
     }
@@ -174,7 +207,9 @@
 
     const rows = [];
     for (let i = headerIndex + 1; i < lines.length; i++) {
-      const cells = splitLine(lines[i]);
+      const looseCells = looseMode ? parseLooseExamRow(lines[i]) : null;
+      const cells = looseCells || splitLine(lines[i]);
+      if (looseMode && isLooseExamHeader(lines[i])) break;
       if (cells.length < 2) continue;
       if (cells.every((cell) => /^:?-{3,}:?$/.test(cleanCell(cell)))) continue;
       if (isExamHeader(cells)) break;
