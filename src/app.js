@@ -1065,6 +1065,9 @@ let activeResultIndex = 0;
 /** @type {number|null} Week currently shown in the practice-session timetable */
 let activePracticeWeek = null;
 
+/** Hides extra BT/TN sessions from the main result timetable only. */
+let hidePracticeSessionsInMainTimetable = false;
+
 /** @type {string|null} Course code currently open in optimize group-switcher */
 let activePickerCourseCode = null;
 
@@ -1213,7 +1216,12 @@ function renderResultDetail(idx) {
     `;
   }).join('');
 
-  const timetableHtml = renderTimetableGrid(result.groups);
+  const timetableHtml = renderTimetableGrid(result.groups, {
+    hidePracticeSessions: hidePracticeSessionsInMainTimetable,
+  });
+  const hasPracticeSessions = result.groups.some((group) =>
+    (group.schedules || []).some((schedule) => isPracticeSession(group, schedule))
+  );
   const modifiedHtml = result._isModified
     ? `<span class="result-modified-badge">Đã chỉnh tay</span>
        <button type="button" class="link-btn" onclick="resetModifiedResult(${idx})" title="Khôi phục lại tổ hợp ban đầu của phương án này">Khôi phục</button>`
@@ -1225,12 +1233,21 @@ function renderResultDetail(idx) {
       <span class="result-detail__score">Điểm phù hợp <strong class="result-detail__score-val">${result.totalScore.toFixed(1)}</strong></span>
       ${modifiedHtml}
     </div>
-    ${ENABLE_GOOGLE_CALENDAR ? `
     <div class="result-detail__actions">
+      ${hasPracticeSessions ? `
+      <button type="button" class="btn btn--secondary btn--small"
+              onclick="toggleMainPracticeSessions()"
+              title="Chỉ áp dụng cho lịch chính; lịch tuần có BT/TN vẫn hiển thị đầy đủ."
+              aria-pressed="${hidePracticeSessionsInMainTimetable}">
+        ${hidePracticeSessionsInMainTimetable ? 'Hiện' : 'Ẩn'} buổi BT/TN
+      </button>
+      ` : ''}
+      ${ENABLE_GOOGLE_CALENDAR ? `
       <button type="button" class="btn btn--secondary btn--small" onclick="openGoogleCalendarModal(${idx})">
         Thêm vào Google Lịch
       </button>
-    </div>` : ''}
+      ` : ''}
+    </div>
   `;
 
   $timetableWrap.innerHTML = timetableHtml;
@@ -1570,6 +1587,11 @@ function selectPracticeWeek(week) {
   renderResultDetail(activeResultIndex);
 }
 
+function toggleMainPracticeSessions() {
+  hidePracticeSessionsInMainTimetable = !hidePracticeSessionsInMainTimetable;
+  renderResultDetail(activeResultIndex);
+}
+
 /**
  * Render lưới thời khóa biểu (Timetable Grid) từ danh sách nhóm lớp.
  * Gộp các tiết liên tiếp cùng buổi thành một khối duy nhất (rowspan).
@@ -1592,6 +1614,7 @@ function renderTimetableGrid(groups, options = {}) {
     const colorVar = getCourseColorVar(g.courseCode, courseOrderMap[g.courseCode]);
 
     for (const s of (g.schedules || [])) {
+      if (options.hidePracticeSessions && isPracticeSession(g, s)) continue;
       if (selectedWeek !== null) {
         const weeks = Array.isArray(s.weeks) ? s.weeks : [];
         if (weeks.length > 0 && !weeks.includes(selectedWeek)) continue;
@@ -2048,3 +2071,4 @@ window.applyGroupSwapInResult = applyGroupSwapInResult;
 window.resetModifiedResult = resetModifiedResult;
 window.openGoogleCalendarModal = openGoogleCalendarModal;
 window.closeGoogleCalendarModal = closeGoogleCalendarModal;
+window.toggleMainPracticeSessions = toggleMainPracticeSessions;

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thêm lịch thi vào Google Calendar — BK Schedule</title>
+    <link rel="icon" type="image/png" href="favicon.png?v=1">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=26">
+    <script>
+      (function () {
+        var saved = localStorage.getItem('BK_THEME');
+        var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', saved || (sysDark ? 'dark' : 'light'));
+      })();
+    </script>
+    <!-- Vercel Web Analytics -->
+    <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+    <script defer src="/_vercel/insights/script.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="header__inner">
+          <div class="header__brand">
+            <h1 class="header__title">BK Schedule</h1>
+            <span class="header__tool-current">Lịch thi</span>
+          </div>
+          <a class="header__tool-link" href="index.html">← Xếp lịch</a>
+        </div>
+      </header>
+
+      <main class="exam-main">
+        <section class="card exam-card">
+          <div class="exam-card__intro">
+            <h2>Thêm lịch thi từ MyBK</h2>
+            <p>Dán nội dung đã copy từ trang “Lịch kiểm tra - thi học kỳ”. Ứng dụng sẽ đọc bảng lịch thi và cho bạn xem lại trước khi thêm vào Google Calendar.</p>
+          </div>
+
+          <label class="exam-input-label" for="examInput">Nội dung lịch thi</label>
+          <textarea id="examInput"
+                    class="textarea exam-input"
+                    placeholder="Mở trang Lịch kiểm tra - thi trên MyBK, copy nội dung rồi dán vào đây..."
+                    spellcheck="false"></textarea>
+          <div class="exam-input-help">Có thể copy toàn bộ trang hoặc riêng bảng. Thông tin menu và hồ sơ sẽ được bỏ qua.</div>
+
+          <div class="exam-actions">
+            <button type="button" class="btn btn--secondary" id="btnClearExam">Xóa nội dung</button>
+            <button type="button" class="btn btn--primary" id="btnParseExam" disabled>Đọc và xem trước</button>
+          </div>
+          <div class="exam-status" id="examInputStatus" role="status" aria-live="polite" hidden></div>
+        </section>
+
+        <section class="card exam-card exam-preview" id="examPreview" hidden>
+          <div class="exam-card__intro exam-preview__intro">
+            <div>
+              <h2>Kiểm tra các buổi thi</h2>
+              <p id="examPreviewSummary"></p>
+            </div>
+            <div class="exam-calendar-target">Sẽ thêm vào lịch chính của Google Calendar</div>
+          </div>
+
+          <div class="exam-table-wrap">
+            <table class="exam-table">
+              <thead>
+                <tr>
+                  <th><span class="sr-only">Chọn</span></th>
+                  <th>Môn thi</th>
+                  <th>Ngày thi</th>
+                  <th>Giờ</th>
+                  <th>Loại</th>
+                  <th>Nhóm</th>
+                  <th>Địa điểm</th>
+                  <th>Kiểm tra</th>
+                </tr>
+              </thead>
+              <tbody id="examRows"></tbody>
+            </table>
+          </div>
+
+          <div class="exam-actions exam-preview__actions">
+            <button type="button" class="btn btn--primary" id="btnAddExamEvents" disabled>Đăng nhập Google và thêm lịch</button>
+          </div>
+          <div class="exam-status" id="examSyncStatus" role="status" aria-live="polite" hidden></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="src/google-calendar.js?v=22"></script>
+    <script src="src/exam-calendar.js?v=1"></script>
+    <script src="src/exam-calendar-page.js?v=1"></script>
+  </body>
+</html>

@@ -372,6 +372,130 @@
     return { created, total: events.length, calendarName: calendarName || 'primary' };
   }
 
+  function formatExamLocalDateTime(dateYMD, timeHHMM, extraMinutes) {
+    const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateYMD || ''));
+    const timeParts = /^(\d{2}):(\d{2})$/.exec(String(timeHHMM || ''));
+    if (!dateParts || !timeParts) throw new Error('Ngày hoặc giờ thi không hợp lệ.');
+
+    const base = Date.UTC(
+      Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3]),
+      Number(timeParts[1]), Number(timeParts[2])
+    );
+    const localTime = new Date(base + Number(extraMinutes || 0) * 60 * 1000);
+    const yyyy = localTime.getUTCFullYear();
+    const mm = String(localTime.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(localTime.getUTCDate()).padStart(2, '0');
+    const hh = String(localTime.getUTCHours()).padStart(2, '0');
+    const min = String(localTime.getUTCMinutes()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}T${hh}:${min}:00`;
+  }
+
+  async function makeExamEventId(exam) {
+    const identity = [
+      exam.semester,
+      exam.courseCode,
+      exam.groupCode,
+      exam.examDate,
+      exam.examType,
+    ].map((value) => String(value || '').trim().toUpperCase()).join('|');
+    if (!global.crypto || !global.crypto.subtle || !global.TextEncoder) {
+      throw new Error('Trình duyệt không hỗ trợ tạo mã sự kiện chống trùng.');
+    }
+    const digest = await global.crypto.subtle.digest('SHA-256', new global.TextEncoder().encode(identity));
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return `bks${hex}`;
+  }
+
+  /** Đăng nhập Google và thêm các buổi thi vào lịch chính, bỏ qua mã sự kiện đã tồn tại. */
+  async function syncExamEvents(exams, options, onProgress) {
+    const clientId = (options && options.clientId) || getClientId();
+    if (!clientId) {
+      const err = new Error('Chưa cấu hình Google OAuth Client ID.');
+      err.code = 'MISSING_CLIENT_ID';
+      throw err;
+    }
+
+    const entries = Array.isArray(exams) ? exams : [];
+    if (entries.length === 0) throw new Error('Chưa chọn buổi thi nào để thêm vào lịch.');
+
+    const accessToken = await requestAccessToken(clientId);
+    const calendarName = options && options.calendarName !== undefined
+      ? String(options.calendarName).trim()
+      : '';
+    const calendarId = await ensureCalendar(accessToken, calendarName);
+    const eventsUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
+    let created = 0;
+    let duplicates = 0;
+    const failures = [];
+
+    for (let i = 0; i < entries.length; i++) {
+      const exam = entries[i];
+      const summary = `Thi ${exam.examType || 'thi'} · ${exam.courseCode || exam.courseName}`
+        + (exam.courseName ? ` — ${exam.courseName}` : '');
+      if (onProgress) onProgress(i + 1, entries.length, summary);
+
+      try {
+        const startDateTime = formatExamLocalDateTime(exam.examDate, exam.startTime, 0);
+        const endDateTime = formatExamLocalDateTime(exam.examDate, exam.startTime, exam.durationMinutes);
+        const location = [exam.campus, exam.room].filter(Boolean).join(' · ');
+        const description = [
+          `Học kỳ: ${exam.semester || '—'}`,
+          `Môn học: ${exam.courseCode || '—'} — ${exam.courseName || '—'}`,
+          `Nhóm lớp: ${exam.groupCode || '—'}`,
+          `Loại thi: ${exam.examType || '—'}`,
+          `Cơ sở: ${exam.campus || '—'}`,
+          `Phòng: ${exam.room || '—'}`,
+          `Thời lượng: ${exam.durationMinutes} phút`,
+          exam.updatedAt ? `Cập nhật MyBK: ${exam.updatedAt}` : '',
+          '',
+          'Được tạo từ BK Schedule',
+        ].filter((line) => line !== '').join('\n');
+        const body = {
+          id: await makeExamEventId(exam),
+          summary,
+          location: location || undefined,
+          description,
+          start: { dateTime: startDateTime, timeZone: TIMEZONE },
+          end: { dateTime: endDateTime, timeZone: TIMEZONE },
+          reminders: { useDefault: true },
+        };
+        const response = await fetch(eventsUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+
+        if (response.status === 409) {
+          duplicates++;
+          continue;
+        }
+        if (!response.ok) {
+          let detail = `HTTP ${response.status}`;
+          try {
+            const errorJson = await response.json();
+            if (errorJson && errorJson.error && errorJson.error.message) detail = errorJson.error.message;
+          } catch (_) {}
+          failures.push(`${summary}: ${detail}`);
+          continue;
+        }
+        created++;
+      } catch (error) {
+        failures.push(`${summary}: ${error.message || 'lỗi không xác định'}`);
+      }
+    }
+
+    return {
+      created,
+      duplicates,
+      failures,
+      total: entries.length,
+      calendarName: calendarName || 'lịch chính',
+    };
+  }
+
   function escapeIcsText(s) {
     return String(s || '')
       .replace(/\\/g, '\\\\')
@@ -446,6 +570,7 @@
     saveCalendarName,
     buildEvents,
     syncToGoogleCalendar,
+    syncExamEvents,
     downloadIcs,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
