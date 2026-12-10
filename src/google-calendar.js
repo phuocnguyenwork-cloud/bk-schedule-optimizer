@@ -248,7 +248,7 @@
           settled = true;
           const type = err && err.type;
           const error = new Error(type === 'popup_failed_to_open'
-            ? 'Trình duyệt đã chặn cửa sổ đăng nhập Google. Hãy cho phép cửa sổ bật lên cho trang này rồi thử lại, hoặc tải file .ics để nhập lịch thủ công.'
+            ? 'Google không mở được cửa sổ đăng nhập. Trình duyệt có thể chỉ báo popup bị chặn bằng biểu tượng trên thanh địa chỉ, thay vì hiện hộp thoại. Hãy mở biểu tượng đó để cho phép popup rồi thử lại, hoặc tải file .ics để nhập lịch thủ công.'
             : type === 'popup_closed'
               ? 'Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất. Hãy thử lại hoặc tải file .ics để nhập lịch thủ công.'
               : (err && err.message) || 'Không thể mở cửa sổ đăng nhập Google. Hãy thử lại hoặc tải file .ics để nhập lịch thủ công.');
