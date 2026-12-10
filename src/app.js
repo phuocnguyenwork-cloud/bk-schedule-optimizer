@@ -1413,15 +1413,6 @@ function renderOptimizeGroupPicker(idx) {
     };
   });
 
-  // Đưa nhóm đang chọn và các nhóm hợp lệ lên trước, nhóm bị trùng xuống dưới
-  candidates.sort((a, b) => {
-    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-    const aOk = a.conflicts.length === 0;
-    const bOk = b.conflicts.length === 0;
-    if (aOk !== bOk) return aOk ? -1 : 1;
-    return a.modeled.groupCode.localeCompare(b.modeled.groupCode);
-  });
-
   let itemsHtml = '';
   if (candidates.length === 0) {
     itemsHtml = '<div class="group-picker__empty">Không có nhóm lớp nào khớp bộ lọc loại nhóm lớp hiện tại.</div>';

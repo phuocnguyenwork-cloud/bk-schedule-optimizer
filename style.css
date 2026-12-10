@@ -1359,6 +1359,7 @@ textarea {
 
 .group-picker-item--current {
   border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
 }
 
 .group-picker-item--conflict {
