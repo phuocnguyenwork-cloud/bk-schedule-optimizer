@@ -10,6 +10,7 @@
   const $previewSummary = $('examPreviewSummary');
   const $rows = $('examRows');
   const $addButton = $('btnAddExamEvents');
+  const $downloadButton = $('btnDownloadExamIcs');
   const $syncStatus = $('examSyncStatus');
   let parsedRows = [];
   let parserWarnings = [];
@@ -45,9 +46,11 @@
   function updateAddButton() {
     const count = getSelectedRows().length;
     $addButton.disabled = syncing || count === 0;
+    $downloadButton.disabled = syncing || count === 0;
     $addButton.textContent = syncing
       ? 'Đang thêm lịch...'
       : count > 0 ? `Đăng nhập Google và thêm ${count} buổi vào lịch` : 'Chọn buổi thi để thêm';
+    $downloadButton.textContent = count > 0 ? `Tải file .ics (${count} buổi)` : 'Tải file .ics';
   }
 
   function renderPreview() {
@@ -181,10 +184,23 @@
       ].filter(Boolean);
       setStatus($syncStatus, messages.join('\n'), result.failures.length ? 'error' : 'success');
     } catch (error) {
-      setStatus($syncStatus, error.message || 'Không thể thêm lịch thi vào Google Calendar.', 'error');
+      const blockedPopup = error.code === 'GOOGLE_POPUP_BLOCKED';
+      const message = error.message || 'Không thể thêm lịch thi vào Google Calendar.';
+      setStatus($syncStatus, blockedPopup ? `${message}\nBạn có thể dùng nút “Tải file .ics” bên cạnh.` : message, blockedPopup ? 'warning' : 'error');
     } finally {
       syncing = false;
       updateAddButton();
+    }
+  });
+
+  $downloadButton.addEventListener('click', () => {
+    const selected = getSelectedRows();
+    if (selected.length === 0) return;
+    try {
+      const result = window.BKGoogleCalendar.downloadExamIcs(selected);
+      setStatus($syncStatus, `Đã tải ${result.fileName} gồm ${result.count} buổi thi. Trong Google Calendar, mở Cài đặt → Nhập và xuất → Nhập để thêm file này.`, 'success');
+    } catch (error) {
+      setStatus($syncStatus, error.message || 'Không thể tạo file .ics.', 'error');
     }
   });
 

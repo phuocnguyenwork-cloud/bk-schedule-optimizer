@@ -246,7 +246,14 @@
         error_callback: (err) => {
           if (settled) return;
           settled = true;
-          reject(new Error((err && err.message) || 'Cửa sổ đăng nhập Google đã bị đóng hoặc bị chặn.'));
+          const type = err && err.type;
+          const error = new Error(type === 'popup_failed_to_open'
+            ? 'Trình duyệt đã chặn cửa sổ đăng nhập Google. Hãy cho phép cửa sổ bật lên cho trang này rồi thử lại, hoặc tải file .ics để nhập lịch thủ công.'
+            : type === 'popup_closed'
+              ? 'Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất. Hãy thử lại hoặc tải file .ics để nhập lịch thủ công.'
+              : (err && err.message) || 'Không thể mở cửa sổ đăng nhập Google. Hãy thử lại hoặc tải file .ics để nhập lịch thủ công.');
+          error.code = type === 'popup_failed_to_open' ? 'GOOGLE_POPUP_BLOCKED' : 'GOOGLE_AUTH_POPUP_ERROR';
+          reject(error);
         },
       });
 
@@ -504,6 +511,103 @@
       .replace(/;/g, '\\;');
   }
 
+  function foldIcsLines(lines) {
+    const encoder = new TextEncoder();
+    const folded = [];
+    lines.forEach((line) => {
+      let part = '';
+      let byteLength = 0;
+      for (const character of String(line)) {
+        const characterBytes = encoder.encode(character).length;
+        if (byteLength + characterBytes > 75) {
+          folded.push(part);
+          part = ` ${character}`;
+          byteLength = 1 + characterBytes;
+        } else {
+          part += character;
+          byteLength += characterBytes;
+        }
+      }
+      folded.push(part);
+    });
+    return folded;
+  }
+
+  /** Xuất các buổi thi đã chọn để người dùng nhập vào Google Calendar khi popup OAuth bị chặn. */
+  function downloadExamIcs(exams) {
+    const entries = Array.isArray(exams) ? exams : [];
+    if (entries.length === 0) throw new Error('Chưa chọn buổi thi nào để xuất file .ics.');
+
+    const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//BK Schedule Optimizer//HCMUT Exam Calendar//VI',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      `X-WR-CALNAME:${escapeIcsText('Lịch thi BK Schedule')}`,
+      `X-WR-TIMEZONE:${TIMEZONE}`,
+    ];
+
+    entries.forEach((exam) => {
+      const start = formatExamLocalDateTime(exam.examDate, exam.startTime, 0);
+      const end = formatExamLocalDateTime(exam.examDate, exam.startTime, exam.durationMinutes);
+      const compact = (dateTime) => dateTime.replace(/[-:]/g, '');
+      const course = exam.courseCode || exam.courseName || 'Môn thi';
+      const summary = `Thi ${exam.examType || 'thi'} · ${course}`
+        + (exam.courseName ? ` — ${exam.courseName}` : '');
+      const location = [exam.campus, exam.room].filter(Boolean).join(' · ');
+      const uidParts = [exam.semester, exam.courseCode, exam.groupCode, exam.examDate, exam.examType]
+        .map((value) => String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-'));
+      const description = [
+        `Học kỳ: ${exam.semester || '—'}`,
+        `Môn học: ${exam.courseCode || '—'} — ${exam.courseName || '—'}`,
+        `Nhóm lớp: ${exam.groupCode || '—'}`,
+        `Loại thi: ${exam.examType || '—'}`,
+        `Cơ sở: ${exam.campus || '—'}`,
+        `Phòng: ${exam.room || '—'}`,
+        `Thời lượng: ${exam.durationMinutes} phút`,
+        exam.updatedAt ? `Cập nhật MyBK: ${exam.updatedAt}` : '',
+        '',
+        'Được tạo từ BK Schedule',
+      ].filter((line) => line !== '').join('\n');
+
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:bk-exam-${uidParts.join('-')}@bkschedule`,
+        `DTSTAMP:${nowStamp}`,
+        `DTSTART;TZID=${TIMEZONE}:${compact(start)}`,
+        `DTEND;TZID=${TIMEZONE}:${compact(end)}`,
+        `SUMMARY:${escapeIcsText(summary)}`,
+      );
+      if (location) lines.push(`LOCATION:${escapeIcsText(location)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText(description)}`);
+      ['-P1D', '-PT2H'].forEach((trigger) => {
+        lines.push(
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          `DESCRIPTION:${escapeIcsText(`Sắp đến lịch thi ${course}`)}`,
+          `TRIGGER:${trigger}`,
+          'END:VALARM'
+        );
+      });
+      lines.push('END:VEVENT');
+    });
+
+    lines.push('END:VCALENDAR');
+    const fileName = 'bk-schedule-lich-thi.ics';
+    const blob = new Blob([foldIcsLines(lines).join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return { count: entries.length, fileName };
+  }
+
   /** Xuất file .ics (tương thích Google Calendar, Apple Calendar, Outlook) */
   function downloadIcs(groups, options) {
     const events = buildEvents(groups, options);
@@ -572,5 +676,6 @@
     syncToGoogleCalendar,
     syncExamEvents,
     downloadIcs,
+    downloadExamIcs,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
