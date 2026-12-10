@@ -12,6 +12,7 @@
   const $addButton = $('btnAddExamEvents');
   const $syncStatus = $('examSyncStatus');
   let parsedRows = [];
+  let parserWarnings = [];
   let syncing = false;
 
   function escapeHtml(value) {
@@ -53,9 +54,12 @@
     const readyCount = parsedRows.filter((row) => row.valid && !row.duplicateInPaste).length;
     const invalidCount = parsedRows.filter((row) => !row.valid).length;
     const duplicateCount = parsedRows.filter((row) => row.valid && row.duplicateInPaste).length;
+    const rowWarningCount = parsedRows.reduce((count, row) => count + row.warnings.length, 0);
+    const warningCount = parserWarnings.length + rowWarningCount;
     const summary = [`${parsedRows.length} dòng`, `${readyCount} buổi có thể thêm`];
     if (invalidCount) summary.push(`${invalidCount} dòng cần sửa`);
     if (duplicateCount) summary.push(`${duplicateCount} dòng trùng trong nội dung đã dán`);
+    if (warningCount) summary.push(`${warningCount} cảnh báo cần kiểm tra`);
     $previewSummary.textContent = summary.join(' · ');
 
     $rows.innerHTML = parsedRows.map((row, index) => {
@@ -98,6 +102,7 @@
 
   function resetPreview() {
     parsedRows = [];
+    parserWarnings = [];
     $preview.hidden = true;
     $rows.innerHTML = '';
     setStatus($inputStatus, '', '');
@@ -125,12 +130,20 @@
 
   $parseButton.addEventListener('click', () => {
     try {
-      parsedRows = window.BKExamCalendar.parse($input.value);
+      const parsed = window.BKExamCalendar.parse($input.value);
+      parsedRows = parsed.rows;
+      parserWarnings = parsed.warnings;
       renderPreview();
       const valid = parsedRows.filter((row) => row.valid && !row.duplicateInPaste).length;
-      setStatus($inputStatus, `Đã đọc ${parsedRows.length} dòng lịch thi; ${valid} buổi sẵn sàng để thêm.`, valid ? 'success' : 'error');
+      const hasWarnings = parserWarnings.length > 0 || parsedRows.some((row) => row.warnings.length > 0);
+      const hasInvalidRows = parsedRows.some((row) => !row.valid);
+      const messages = [`Đã đọc ${parsedRows.length} dòng lịch thi; ${valid} buổi sẵn sàng để thêm.`];
+      if (parserWarnings.length) messages.push(...parserWarnings.slice(0, 3));
+      const statusKind = !valid ? 'error' : (hasWarnings || hasInvalidRows ? 'warning' : 'success');
+      setStatus($inputStatus, messages.join('\n'), statusKind);
     } catch (error) {
       parsedRows = [];
+      parserWarnings = [];
       $preview.hidden = true;
       updateAddButton();
       setStatus($inputStatus, error.message || 'Không đọc được nội dung đã dán.', 'error');

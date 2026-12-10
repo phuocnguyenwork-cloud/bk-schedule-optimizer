@@ -1317,6 +1317,11 @@ textarea {
   color: var(--success);
 }
 
+.exam-status--warning {
+  border-color: color-mix(in srgb, var(--warn) 35%, var(--border));
+  color: var(--warn);
+}
+
 .exam-status--busy {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
   color: var(--accent);

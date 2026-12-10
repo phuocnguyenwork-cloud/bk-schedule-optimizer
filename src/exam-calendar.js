@@ -1,82 +1,27 @@
-/* Parse lịch kiểm tra - thi được copy từ bảng MyBK. */
+/* Parse lịch thi MyBK theo từng dòng, kể cả khi người dùng copy toàn bộ trang. */
 (function (global) {
   'use strict';
 
-  const FIELD_HEADERS = {
-    semester: ['hocky', 'hocki'],
-    subject: ['monhoc'],
-    groupCode: ['nhomlop'],
-    examDate: ['ngaythi'],
-    examType: ['loaithi'],
-    campus: ['coso'],
-    room: ['maphong'],
-    weekday: ['thu'],
-    startTime: ['giobatdau'],
-    duration: ['tongsophut'],
-    updatedAt: ['capnhatcuoicungvaoluc'],
-  };
-  const MYBK_COLUMN_ORDER = {
-    semester: 0,
-    subject: 1,
-    groupCode: 2,
-    examDate: 3,
-    examType: 4,
-    campus: 5,
-    room: 6,
-    weekday: 7,
-    startTime: 8,
-    duration: 9,
-    updatedAt: 10,
-  };
+  // Cùng cấu trúc với parser Python: học kỳ, môn, nhóm, ngày, loại, cơ sở,
+  // phòng, thứ, giờ và tổng số phút. Không phụ thuộc hàng tiêu đề của bảng.
+  const EXAM_ROW = /(\d{5})\s+([A-Z]{2}\d{4})\s*-\s*(.+?)\s+(\S+)\s+(\d{4}-\d{2}-\d{2})\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d)\s+(\d{1,2})\s*[gh:]\s*(\d{2})\s+(\d+)/i;
 
-  function cleanCell(value) {
+  function cleanLine(value) {
     return String(value || '')
       .replace(/&nbsp;|&#x20;|&#32;/gi, ' ')
       .replace(/&amp;/gi, '&')
-      .replace(/\*\*/g, '')
       .replace(/\u00a0/g, ' ')
+      .replace(/\*\*/g, '')
+      .replace(/\\+\s*$/, '')
       .trim();
   }
 
-  function normalizeHeader(value) {
-    return cleanCell(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase().replace(/[^a-z0-9]/g, '');
-  }
-
-  function splitLine(line) {
-    const clean = String(line || '').trim();
-    if (clean.includes('\t')) return clean.split('\t').map(cleanCell);
-    if (clean.includes('|')) return clean.replace(/^\|/, '').replace(/\|$/, '').split('|').map(cleanCell);
-    return [cleanCell(clean)];
-  }
-
-  function makeColumnMap(headers) {
-    const normalized = headers.map(normalizeHeader);
-    const map = {};
-    Object.keys(FIELD_HEADERS).forEach((field) => {
-      const index = normalized.findIndex((header) => FIELD_HEADERS[field].includes(header));
-      if (index >= 0) map[field] = index;
-    });
-    return map;
-  }
-
-  function isExamHeader(headers) {
-    const map = makeColumnMap(headers);
-    return Number.isInteger(map.subject) && Number.isInteger(map.examDate)
-      && Number.isInteger(map.startTime) && Number.isInteger(map.duration);
-  }
-
-  function isLooseExamHeader(line) {
-    const normalized = normalizeHeader(line);
-    return normalized.includes('monhoc') && normalized.includes('ngaythi')
-      && normalized.includes('giobatdau') && normalized.includes('tongsophut');
-  }
-
-  function parseLooseExamRow(line) {
-    const clean = cleanCell(line).replace(/\\t/g, ' ').replace(/\\+\s*$/, '').replace(/^[>*\s]+/, '');
-    const match = /^(\d{5,6})\s+([A-Z]{2,}\d{3,5}[A-Z]?\s*[-–—:]\s+.+?)\s+([^\s]+)\s+(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)\s+([2-8])\s+(\d{1,2}\s*(?:g|:)\s*\d{2})\s+(\d+)\s*(.*)$/i.exec(clean);
+  function parseDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
     if (!match) return null;
-    return [match[1], match[2], match[3], match[4], match[5], match[6], match[7], match[8], match[9], match[10], match[11]];
+    const date = `${match[1]}-${match[2]}-${match[3]}`;
+    const parsed = new Date(`${date}T00:00:00Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
   }
 
   function tableToTsv(html) {
@@ -84,12 +29,10 @@
     try {
       const documentNode = new global.DOMParser().parseFromString(String(html), 'text/html');
       for (const table of Array.from(documentNode.querySelectorAll('table'))) {
-        const rows = Array.from(table.querySelectorAll('tr')).map((row) =>
-          Array.from(row.querySelectorAll('th,td')).map((cell) => cleanCell(cell.textContent))
+        const lines = Array.from(table.querySelectorAll('tr')).map((row) =>
+          Array.from(row.querySelectorAll('th,td')).map((cell) => cleanLine(cell.textContent)).join('\t')
         );
-        const headerIndex = rows.findIndex(isExamHeader);
-        if (headerIndex < 0) continue;
-        return rows.slice(headerIndex).map((row) => row.join('\t')).join('\n');
+        if (lines.some((line) => EXAM_ROW.test(cleanLine(line)))) return lines.join('\n');
       }
     } catch (e) {
       return '';
@@ -97,77 +40,48 @@
     return '';
   }
 
-  function parseDate(value) {
-    const clean = cleanCell(value);
-    let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(clean);
-    if (match) {
-      const date = `${match[1]}-${String(match[2]).padStart(2, '0')}-${String(match[3]).padStart(2, '0')}`;
-      const parsed = new Date(`${date}T00:00:00Z`);
-      if (Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date) return date;
-      return null;
-    }
-    match = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(clean);
-    if (match) {
-      const date = `${match[3]}-${String(match[2]).padStart(2, '0')}-${String(match[1]).padStart(2, '0')}`;
-      const parsed = new Date(`${date}T00:00:00Z`);
-      if (Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date) return date;
-    }
-    return null;
-  }
-
-  function parseTime(value) {
-    const match = /^(\d{1,2})\s*(?:g|:)\s*(\d{2})$/i.exec(cleanCell(value));
+  function parseExamRow(line) {
+    const match = EXAM_ROW.exec(cleanLine(line));
     if (!match) return null;
-    const hour = Number(match[1]);
-    const minute = Number(match[2]);
-    if (hour > 23 || minute > 59) return null;
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  }
 
-  function parseSubject(value) {
-    const subject = cleanCell(value);
-    const match = /^([A-Z]{2,}\d{3,5}[A-Z]?)\s*[-–—:]\s*(.+)$/i.exec(subject);
-    if (!match) return { courseCode: '', courseName: subject };
-    return { courseCode: match[1].toUpperCase(), courseName: cleanCell(match[2]) };
-  }
-
-  function parseRow(source, columnMap) {
-    const get = (field) => Number.isInteger(columnMap[field]) ? cleanCell(source[columnMap[field]]) : '';
-    const subject = parseSubject(get('subject'));
-    const examDate = parseDate(get('examDate'));
-    const startTime = parseTime(get('startTime'));
-    const durationMinutes = Number.parseInt(get('duration').replace(/[^0-9]/g, ''), 10);
+    const [, semester, courseCode, courseNameRaw, groupCode, rawDate, examType,
+      campus, room, rawWeekday, rawHour, rawMinute, rawDuration] = match;
+    const examDate = parseDate(rawDate);
+    const hour = Number(rawHour);
+    const minute = Number(rawMinute);
+    const durationMinutes = Number(rawDuration);
+    const weekday = Number(rawWeekday);
     const errors = [];
     const warnings = [];
 
-    if (!subject.courseName) errors.push('Thiếu tên môn học.');
     if (!examDate) errors.push('Ngày thi không hợp lệ.');
-    if (!startTime) errors.push('Giờ bắt đầu không hợp lệ (ví dụ: 07g00).');
+    if (hour > 23 || minute > 59) errors.push('Giờ bắt đầu không hợp lệ.');
     if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
       errors.push('Tổng số phút không hợp lệ.');
     }
 
-    const weekday = Number.parseInt(get('weekday'), 10);
     if (examDate && weekday >= 2 && weekday <= 8) {
       const [year, month, day] = examDate.split('-').map(Number);
       const jsDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-      const expected = jsDay === 0 ? 8 : jsDay + 1;
-      const expectedLabel = expected === 8 ? 'Chủ nhật' : `Thứ ${expected}`;
-      if (weekday !== expected) warnings.push(`Cột Thứ ghi ${weekday}, nhưng ngày thi rơi vào ${expectedLabel}.`);
+      const expectedWeekday = jsDay === 0 ? 8 : jsDay + 1;
+      if (expectedWeekday !== weekday) {
+        warnings.push(`Ngày ${examDate} là thứ ${expectedWeekday}, bảng ghi thứ ${weekday}. Hãy kiểm tra lại.`);
+      }
     }
 
     return {
-      ...subject,
-      semester: get('semester'),
-      groupCode: get('groupCode'),
+      semester,
+      courseCode: courseCode.toUpperCase(),
+      courseName: courseNameRaw.trim(),
+      groupCode,
       examDate,
-      examType: get('examType'),
-      campus: get('campus'),
-      room: get('room'),
-      weekday: Number.isInteger(weekday) ? weekday : null,
-      startTime,
+      examType,
+      campus,
+      room,
+      weekday,
+      startTime: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
       durationMinutes,
-      updatedAt: get('updatedAt'),
+      updatedAt: '',
       errors,
       warnings,
       valid: errors.length === 0,
@@ -176,50 +90,32 @@
   }
 
   function getExamIdentity(exam) {
-    return [exam.semester, exam.courseCode || exam.courseName, exam.groupCode, exam.examDate, exam.examType]
+    return [exam.semester, exam.courseCode, exam.groupCode, exam.examDate, exam.examType]
       .map((part) => String(part || '').trim().toUpperCase()).join('|');
   }
 
   function parse(text, html) {
     const source = tableToTsv(html) || String(text || '');
-    const lines = source.replace(/\r/g, '').split('\n');
-    let headerIndex = -1;
-    let columnMap = null;
-    let looseMode = false;
-
-    for (let i = 0; i < lines.length; i++) {
-      const cells = splitLine(lines[i]);
-      if (isExamHeader(cells)) {
-        headerIndex = i;
-        columnMap = makeColumnMap(cells);
-        break;
-      }
-      if (isLooseExamHeader(lines[i])) {
-        headerIndex = i;
-        columnMap = MYBK_COLUMN_ORDER;
-        looseMode = true;
-        break;
-      }
-    }
-    if (headerIndex < 0 || !columnMap) {
-      throw new Error('Không tìm thấy hàng tiêu đề lịch thi. Hãy copy bảng có các cột Môn học, Ngày thi, Giờ bắt đầu và Tổng số phút.');
-    }
-
     const rows = [];
-    for (let i = headerIndex + 1; i < lines.length; i++) {
-      const looseCells = looseMode ? parseLooseExamRow(lines[i]) : null;
-      const cells = looseCells || splitLine(lines[i]);
-      if (looseMode && isLooseExamHeader(lines[i])) break;
-      if (cells.length < 2) continue;
-      if (cells.every((cell) => /^:?-{3,}:?$/.test(cleanCell(cell)))) continue;
-      if (isExamHeader(cells)) break;
-      const subject = Number.isInteger(columnMap.subject) ? cells[columnMap.subject] : '';
-      const date = Number.isInteger(columnMap.examDate) ? cells[columnMap.examDate] : '';
-      if (!cleanCell(subject) && !cleanCell(date)) continue;
-      rows.push(parseRow(cells, columnMap));
-    }
-    if (rows.length === 0) throw new Error('Không tìm thấy dòng lịch thi nào trong phần đã dán.');
+    const warnings = [];
 
+    source.replace(/\r/g, '').split('\n').forEach((line) => {
+      const clean = cleanLine(line);
+      if (!clean) return;
+      const exam = parseExamRow(clean);
+      if (exam) {
+        rows.push(exam);
+      } else if (/^\d{5}\b/.test(clean) && /\d{4}-\d{2}-\d{2}/.test(clean)) {
+        warnings.push(`Không đọc được dòng: ${clean}`);
+      }
+    });
+
+    if (rows.length === 0) {
+      const detail = warnings.length ? ` ${warnings[0]}` : '';
+      throw new Error(`Không tìm thấy dòng lịch thi. Hãy dán các dòng bắt đầu bằng mã học kỳ, ví dụ 20261.${detail}`);
+    }
+
+    rows.sort((a, b) => `${a.examDate}T${a.startTime}`.localeCompare(`${b.examDate}T${b.startTime}`));
     const identities = new Set();
     rows.forEach((row) => {
       if (!row.valid) return;
@@ -227,7 +123,7 @@
       if (identities.has(identity)) row.duplicateInPaste = true;
       else identities.add(identity);
     });
-    return rows;
+    return { rows, warnings };
   }
 
   global.BKExamCalendar = { parse, tableToTsv };
