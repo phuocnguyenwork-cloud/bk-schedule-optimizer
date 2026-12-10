@@ -88,6 +88,12 @@ Nút bookmarklet gắn cứng địa chỉ tool. Khi đổi địa chỉ (đổi
 python bridge/build.py --tool-url https://bk-schedule-optimizer-rho.vercel.app/ --out .
 ```
 
+### Hộp thư góp ý
+
+Góp ý được lưu thành các tệp JSON trong Vercel Blob **Private**, theo thư mục `feedback/YYYY-MM-DD/`. Không có API công khai để đọc danh sách góp ý; chủ dự án xem nội dung trong Vercel Dashboard → project → **Storage** → Blob.
+
+Để bật lưu trữ cho một project Vercel mới, tạo một Blob store với quyền **Private** trong tab **Storage** và kết nối store với project ở môi trường Production. Vercel sẽ cấp thông tin xác thực cho API `/api/feedback`.
+
 ### Kiểm thử
 
 ```bash

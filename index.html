@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
           rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=30">
+    <link rel="stylesheet" href="style.css?v=31">
     <script>
       (function () {
         var saved = localStorage.getItem('BK_THEME');
@@ -376,6 +376,54 @@
         </div>
       </div>
     </div>
+    <div class="feedback-widget">
+      <button type="button"
+              class="feedback-widget__button"
+              id="feedbackToggle"
+              aria-label="Góp ý"
+              aria-expanded="false"
+              aria-controls="feedbackPanel"
+              title="Góp ý">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2 1.4-4.2A7.5 7.5 0 1 1 20 11.5Z"></path>
+          <path d="M8 11.5h8M8 8.5h5"></path>
+        </svg>
+      </button>
+      <section class="feedback-panel" id="feedbackPanel" role="dialog" aria-modal="false" aria-labelledby="feedbackTitle" hidden>
+        <div class="feedback-panel__header">
+          <div>
+            <h2 id="feedbackTitle">Đóng góp ý kiến</h2>
+            <p>Góp ý của bạn giúp BK Schedule tốt hơn.</p>
+          </div>
+          <button type="button" class="feedback-panel__close" id="feedbackClose" aria-label="Đóng">×</button>
+        </div>
+        <form id="feedbackForm">
+          <label class="feedback-field" for="feedbackFeature">
+            <span>Tên chức năng muốn đóng góp <small>Không bắt buộc</small></span>
+            <input id="feedbackFeature" name="feature" type="text" maxlength="120" autocomplete="off">
+          </label>
+          <label class="feedback-field" for="feedbackContent">
+            <span>Nội dung góp ý <small>Bắt buộc</small></span>
+            <textarea id="feedbackContent" name="content" rows="5" maxlength="3000" required
+                      placeholder="Bạn muốn BK Schedule cải thiện điều gì?"></textarea>
+          </label>
+          <label class="feedback-honeypot" aria-hidden="true">
+            Để trống ô này
+            <input name="company" type="text" tabindex="-1" autocomplete="off">
+          </label>
+          <p class="feedback-panel__status" id="feedbackStatus" role="status" aria-live="polite" hidden></p>
+          <div class="feedback-panel__actions">
+            <button type="button" class="btn btn--secondary" id="feedbackCancel">Đóng</button>
+            <button type="submit" class="btn btn--primary" id="feedbackSubmit">Gửi góp ý</button>
+          </div>
+        </form>
+        <div class="feedback-thanks" id="feedbackThanks" role="status" aria-live="polite" hidden>
+          <span class="feedback-thanks__icon" aria-hidden="true">✓</span>
+          <strong>Cảm ơn bạn đã góp ý!</strong>
+          <span>Ý kiến đã được lưu lại.</span>
+        </div>
+      </section>
+    </div>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="src/parser.js?v=21"></script>
     <script src="src/optimizer_model.js?v=22"></script>
@@ -383,5 +431,6 @@
     <script src="src/app.js?v=29"></script>
     <script src="src/mybk-client.js?v=22"></script>
     <script src="src/mybk-import.js?v=23"></script>
+    <script src="src/feedback.js?v=1"></script>
   </body>
 </html>
