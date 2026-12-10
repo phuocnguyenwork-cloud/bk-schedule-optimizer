@@ -61,11 +61,6 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { message: 'Invalid JSON body.' });
   }
 
-  // Honeypot: silently accept automated submissions without storing them.
-  if (String(payload.company || '').trim()) {
-    return sendJson(res, 200, { ok: true });
-  }
-
   const feature = String(payload.feature || '').trim();
   const content = String(payload.content || '').trim();
   if (feature.length > MAX_FEATURE_LENGTH || content.length > MAX_CONTENT_LENGTH) {

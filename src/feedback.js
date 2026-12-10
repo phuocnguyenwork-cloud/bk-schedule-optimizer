@@ -7,7 +7,6 @@
   const $form = $('feedbackForm');
   const $feature = $('feedbackFeature');
   const $content = $('feedbackContent');
-  const $honeypot = $form.elements.company;
   const $submit = $('feedbackSubmit');
   const $status = $('feedbackStatus');
   const $thanks = $('feedbackThanks');
@@ -75,7 +74,6 @@
         body: JSON.stringify({
           feature: $feature.value.trim(),
           content,
-          company: $honeypot.value,
         }),
       });
       let result = {};

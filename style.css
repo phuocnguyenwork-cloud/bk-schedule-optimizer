@@ -1928,14 +1928,6 @@ textarea {
   color: var(--text-muted);
 }
 
-.feedback-honeypot {
-  position: absolute;
-  left: -10000px;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-}
-
 .feedback-panel__status {
   margin: 0 0 12px;
   color: var(--danger);
