@@ -74,6 +74,10 @@
         ...(duplicate ? ['Dòng thi này đã xuất hiện ở trên.'] : []),
       ].join(' ');
       const location = [row.campus, row.room].filter(Boolean).join(' · ') || '—';
+      const templateUrl = row.valid && !duplicate ? window.BKGoogleCalendar.examTemplateUrl(row) : '';
+      const templateLink = templateUrl
+        ? `<div class="exam-row__details"><a href="${escapeHtml(templateUrl)}" target="_blank" rel="noopener noreferrer">Mở trong Google Calendar</a></div>`
+        : '';
       return `
         <tr class="${!row.valid ? 'exam-row--invalid' : duplicate ? 'exam-row--duplicate' : ''}">
           <td>
@@ -93,6 +97,7 @@
           <td>
             ${escapeHtml(statusText)}
             ${notes ? `<div class="exam-row__notes">${escapeHtml(notes)}</div>` : ''}
+            ${templateLink}
           </td>
         </tr>
       `;
@@ -179,6 +184,7 @@
       );
       const messages = [
         `Đã thêm ${result.created} buổi vào ${result.calendarName}.`,
+        result.restored ? `Trong đó ${result.restored} buổi từng bị xóa nên đã được khôi phục.` : '',
         result.duplicates ? `Bỏ qua ${result.duplicates} buổi đã có để tránh tạo trùng.` : '',
         result.failures.length ? `${result.failures.length} buổi chưa thêm được:\n${result.failures.slice(0, 5).join('\n')}` : '',
       ].filter(Boolean);
@@ -186,7 +192,8 @@
     } catch (error) {
       const blockedPopup = error.code === 'GOOGLE_POPUP_BLOCKED';
       const message = error.message || 'Không thể thêm lịch thi vào Google Calendar.';
-      setStatus($syncStatus, blockedPopup ? `${message}\nBạn có thể dùng nút “Tải file .ics” bên cạnh.` : message, blockedPopup ? 'warning' : 'error');
+      const fallback = 'Bạn vẫn có thể dùng link “Mở trong Google Calendar” ở từng dòng hoặc nút “Tải file .ics”.';
+      setStatus($syncStatus, `${message}\n${fallback}`, blockedPopup ? 'warning' : 'error');
     } finally {
       syncing = false;
       updateAddButton();

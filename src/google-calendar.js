@@ -222,38 +222,66 @@
     return events;
   }
 
+  /** Origin hiện tại, dùng để hướng dẫn cấu hình "Authorized JavaScript origins". */
+  function currentOrigin() {
+    return (global.location && global.location.origin) || '(không xác định)';
+  }
+
+  function makeError(message, code, extra) {
+    const error = new Error(message);
+    if (code) error.code = code;
+    if (extra) Object.assign(error, extra);
+    return error;
+  }
+
   /** Xin OAuth access token bằng popup Google Sign-In */
-  function requestAccessToken(clientId) {
+  function requestAccessToken(clientId, scope) {
+    const wantedScope = scope || CALENDAR_SCOPE;
     return new Promise((resolve, reject) => {
+      if (global.location && global.location.protocol === 'file:') {
+        reject(makeError('Không thể đăng nhập Google khi mở trang trực tiếp từ file (file://). Hãy mở trang qua địa chỉ https:// (bản đã deploy) hoặc http://localhost.', 'GOOGLE_BAD_ORIGIN'));
+        return;
+      }
       if (!global.google || !global.google.accounts || !global.google.accounts.oauth2) {
-        reject(new Error('Chưa tải được thư viện Google Identity Services. Kiểm tra kết nối mạng hoặc trình chặn quảng cáo.'));
+        reject(makeError('Chưa tải được thư viện Google Identity Services. Kiểm tra kết nối mạng hoặc trình chặn quảng cáo.', 'GOOGLE_LIB_MISSING'));
         return;
       }
 
       let settled = false;
       const tokenClient = global.google.accounts.oauth2.initTokenClient({
         client_id: clientId,
-        scope: CALENDAR_SCOPE,
+        scope: wantedScope,
         callback: (resp) => {
           if (settled) return;
           settled = true;
           if (resp && resp.access_token) {
+            // Người dùng có thể bỏ tick ô quyền Calendar ở màn hình cấp quyền chi tiết.
+            const hasGrant = global.google.accounts.oauth2.hasGrantedAllScopes;
+            if (typeof hasGrant === 'function' && !hasGrant(resp, wantedScope)) {
+              reject(makeError('Bạn chưa cấp quyền truy cập Google Calendar. Hãy đăng nhập lại và tích chọn ô cho phép xem và chỉnh sửa lịch.', 'GOOGLE_SCOPE_DENIED'));
+              return;
+            }
             resolve(resp.access_token);
+            return;
+          }
+          const reason = resp && resp.error;
+          if (reason === 'access_denied') {
+            reject(makeError('Google từ chối đăng nhập (access_denied). Nếu ứng dụng đang ở chế độ Testing, tài khoản này phải nằm trong danh sách Test users của màn hình đồng ý OAuth.', 'GOOGLE_ACCESS_DENIED'));
           } else {
-            reject(new Error((resp && (resp.error_description || resp.error)) || 'Đăng nhập Google không thành công.'));
+            reject(makeError((resp && (resp.error_description || resp.error)) || 'Đăng nhập Google không thành công.', 'GOOGLE_AUTH_FAILED'));
           }
         },
         error_callback: (err) => {
           if (settled) return;
           settled = true;
           const type = err && err.type;
-          const error = new Error(type === 'popup_failed_to_open'
-            ? 'Google không mở được cửa sổ đăng nhập. Trình duyệt có thể chỉ báo popup bị chặn bằng biểu tượng trên thanh địa chỉ, thay vì hiện hộp thoại. Hãy mở biểu tượng đó để cho phép popup rồi thử lại, hoặc tải file .ics để nhập lịch thủ công.'
-            : type === 'popup_closed'
-              ? 'Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất. Hãy thử lại hoặc tải file .ics để nhập lịch thủ công.'
-              : (err && err.message) || 'Không thể mở cửa sổ đăng nhập Google. Hãy thử lại hoặc tải file .ics để nhập lịch thủ công.');
-          error.code = type === 'popup_failed_to_open' ? 'GOOGLE_POPUP_BLOCKED' : 'GOOGLE_AUTH_POPUP_ERROR';
-          reject(error);
+          if (type === 'popup_failed_to_open') {
+            reject(makeError('Google không mở được cửa sổ đăng nhập. Trình duyệt có thể chỉ báo popup bị chặn bằng biểu tượng trên thanh địa chỉ, thay vì hiện hộp thoại. Hãy mở biểu tượng đó để cho phép popup rồi thử lại.', 'GOOGLE_POPUP_BLOCKED'));
+          } else if (type === 'popup_closed') {
+            reject(makeError(`Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất. Nếu cửa sổ đó hiện lỗi origin_mismatch, hãy thêm ${currentOrigin()} vào Authorized JavaScript origins. Nếu màn hình đồng ý OAuth đang ở chế độ Testing, tài khoản của bạn cũng cần có trong Test users.`, 'GOOGLE_POPUP_CLOSED'));
+          } else {
+            reject(makeError((err && err.message) || 'Không thể mở cửa sổ đăng nhập Google. Hãy thử lại.', 'GOOGLE_AUTH_POPUP_ERROR'));
+          }
         },
       });
 
@@ -413,18 +441,124 @@
     return `bks${hex}`;
   }
 
+  const RATE_LIMIT_REASONS = ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded'];
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Đọc lỗi Google Calendar API và đổi thành thông báo tiếng Việt cho biết phải làm gì. */
+  async function readApiError(response) {
+    let json = null;
+    try { json = await response.json(); } catch (_) {}
+    const apiError = (json && json.error) || {};
+    const reasons = []
+      .concat((apiError.errors || []).map((e) => e && e.reason))
+      .concat((apiError.details || []).map((d) => d && d.reason))
+      .filter(Boolean);
+    const has = (reason) => reasons.includes(reason);
+    const status = response.status;
+    let message = apiError.message || `HTTP ${status}`;
+    let code = 'GOOGLE_API_ERROR';
+    let fatal = false;
+
+    if (status === 401) {
+      message = 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn. Hãy bấm thêm lịch lần nữa để đăng nhập lại.';
+      code = 'GOOGLE_TOKEN_INVALID';
+      fatal = true;
+    } else if (has('accessNotConfigured') || has('SERVICE_DISABLED')) {
+      message = 'Google Calendar API chưa được bật cho Google Cloud project của Client ID này. Vào Google Cloud Console → APIs & Services → Library → bật “Google Calendar API”, đợi vài phút rồi thử lại.';
+      code = 'GOOGLE_API_DISABLED';
+      fatal = true;
+    } else if (has('insufficientPermissions') || has('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) {
+      message = 'Token Google không có quyền ghi vào Google Calendar. Hãy đăng nhập lại và cấp đủ quyền cho lịch.';
+      code = 'GOOGLE_SCOPE_DENIED';
+      fatal = true;
+    }
+    return makeError(message, code, { status, reasons, fatal });
+  }
+
+  /** fetch có thử lại (backoff) khi Google báo vượt hạn mức tạm thời. */
+  async function fetchWithRetry(url, init) {
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(url, init);
+      if (attempt >= 3 || (res.status !== 429 && res.status !== 403)) return res;
+      if (res.status === 403) {
+        let reasons = [];
+        try {
+          const json = await res.clone().json();
+          reasons = ((json.error && json.error.errors) || []).map((e) => e && e.reason);
+        } catch (_) {}
+        if (!reasons.some((reason) => RATE_LIMIT_REASONS.includes(reason))) return res;
+      }
+      await sleep(1000 * Math.pow(2, attempt));
+    }
+  }
+
+  function buildExamSummary(exam) {
+    return `Thi ${exam.examType || 'thi'} · ${exam.courseCode || exam.courseName}`
+      + (exam.courseName ? ` — ${exam.courseName}` : '');
+  }
+
+  function buildExamDescription(exam) {
+    return [
+      `Học kỳ: ${exam.semester || '—'}`,
+      `Môn học: ${exam.courseCode || '—'} — ${exam.courseName || '—'}`,
+      `Nhóm lớp: ${exam.groupCode || '—'}`,
+      `Loại thi: ${exam.examType || '—'}`,
+      `Cơ sở: ${exam.campus || '—'}`,
+      `Phòng: ${exam.room || '—'}`,
+      `Thời lượng: ${exam.durationMinutes} phút`,
+      exam.updatedAt ? `Cập nhật MyBK: ${exam.updatedAt}` : '',
+      '',
+      'Được tạo từ BK Schedule',
+    ].filter((line) => line !== '').join('\n');
+  }
+
+  /**
+   * Thêm một buổi thi với id cố định (chống trùng).
+   * @returns {Promise<'created'|'restored'|'duplicate'>}
+   */
+  async function insertExamEvent(eventsUrl, accessToken, body) {
+    const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
+    const res = await fetchWithRetry(eventsUrl, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (res.ok) return 'created';
+    if (res.status !== 409) throw await readApiError(res);
+
+    // 409 = id đã tồn tại. Nếu người dùng từng xoá sự kiện này, Google vẫn giữ id ở trạng thái
+    // "cancelled" và không cho insert lại; khi đó phải khôi phục bằng update thay vì báo "đã có".
+    const eventUrl = `${eventsUrl}/${encodeURIComponent(body.id)}`;
+    const getRes = await fetchWithRetry(eventUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (getRes.ok) {
+      let existing = null;
+      try { existing = await getRes.json(); } catch (_) {}
+      if (!existing) throw makeError('Google trả mã sự kiện trùng nhưng không đọc được sự kiện hiện có.', 'GOOGLE_EVENT_LOOKUP_FAILED');
+      if (existing.status !== 'cancelled') return 'duplicate';
+    } else if (getRes.status === 404 || getRes.status === 410) {
+      throw makeError('Google báo mã sự kiện đã tồn tại nhưng không tìm thấy buổi thi để khôi phục. Hãy thử lại sau.', 'GOOGLE_EVENT_RESTORE_NOT_FOUND');
+    } else {
+      throw await readApiError(getRes);
+    }
+    const putRes = await fetchWithRetry(eventUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(Object.assign({}, body, { status: 'confirmed' })),
+    });
+    if (!putRes.ok) throw await readApiError(putRes);
+    return 'restored';
+  }
+
   /** Đăng nhập Google và thêm các buổi thi vào lịch chính, bỏ qua mã sự kiện đã tồn tại. */
   async function syncExamEvents(exams, options, onProgress) {
     const clientId = (options && options.clientId) || getClientId();
     if (!clientId) {
-      const err = new Error('Chưa cấu hình Google OAuth Client ID.');
-      err.code = 'MISSING_CLIENT_ID';
-      throw err;
+      throw makeError('Chưa cấu hình Google OAuth Client ID.', 'MISSING_CLIENT_ID');
     }
 
     const entries = Array.isArray(exams) ? exams : [];
     if (entries.length === 0) throw new Error('Chưa chọn buổi thi nào để thêm vào lịch.');
 
+    // Phải gọi ngay trong sự kiện click (chưa có await nào trước) để popup không bị chặn.
     const accessToken = await requestAccessToken(clientId);
     const calendarName = options && options.calendarName !== undefined
       ? String(options.calendarName).trim()
@@ -432,75 +566,71 @@
     const calendarId = await ensureCalendar(accessToken, calendarName);
     const eventsUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
     let created = 0;
+    let restored = 0;
     let duplicates = 0;
     const failures = [];
 
     for (let i = 0; i < entries.length; i++) {
       const exam = entries[i];
-      const summary = `Thi ${exam.examType || 'thi'} · ${exam.courseCode || exam.courseName}`
-        + (exam.courseName ? ` — ${exam.courseName}` : '');
+      const summary = buildExamSummary(exam);
       if (onProgress) onProgress(i + 1, entries.length, summary);
 
       try {
-        const startDateTime = formatExamLocalDateTime(exam.examDate, exam.startTime, 0);
-        const endDateTime = formatExamLocalDateTime(exam.examDate, exam.startTime, exam.durationMinutes);
         const location = [exam.campus, exam.room].filter(Boolean).join(' · ');
-        const description = [
-          `Học kỳ: ${exam.semester || '—'}`,
-          `Môn học: ${exam.courseCode || '—'} — ${exam.courseName || '—'}`,
-          `Nhóm lớp: ${exam.groupCode || '—'}`,
-          `Loại thi: ${exam.examType || '—'}`,
-          `Cơ sở: ${exam.campus || '—'}`,
-          `Phòng: ${exam.room || '—'}`,
-          `Thời lượng: ${exam.durationMinutes} phút`,
-          exam.updatedAt ? `Cập nhật MyBK: ${exam.updatedAt}` : '',
-          '',
-          'Được tạo từ BK Schedule',
-        ].filter((line) => line !== '').join('\n');
         const body = {
           id: await makeExamEventId(exam),
           summary,
           location: location || undefined,
-          description,
-          start: { dateTime: startDateTime, timeZone: TIMEZONE },
-          end: { dateTime: endDateTime, timeZone: TIMEZONE },
+          description: buildExamDescription(exam),
+          start: { dateTime: formatExamLocalDateTime(exam.examDate, exam.startTime, 0), timeZone: TIMEZONE },
+          end: { dateTime: formatExamLocalDateTime(exam.examDate, exam.startTime, exam.durationMinutes), timeZone: TIMEZONE },
           reminders: { useDefault: true },
         };
-        const response = await fetch(eventsUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-        });
-
-        if (response.status === 409) {
+        const outcome = await insertExamEvent(eventsUrl, accessToken, body);
+        if (outcome === 'duplicate') {
           duplicates++;
-          continue;
+        } else {
+          created++;
+          if (outcome === 'restored') restored++;
         }
-        if (!response.ok) {
-          let detail = `HTTP ${response.status}`;
-          try {
-            const errorJson = await response.json();
-            if (errorJson && errorJson.error && errorJson.error.message) detail = errorJson.error.message;
-          } catch (_) {}
-          failures.push(`${summary}: ${detail}`);
-          continue;
-        }
-        created++;
       } catch (error) {
+        // Lỗi cấu hình/quyền sẽ lặp lại ở mọi buổi thi nên dừng ngay và báo rõ nguyên nhân.
+        if (error && error.fatal) throw error;
         failures.push(`${summary}: ${error.message || 'lỗi không xác định'}`);
       }
     }
 
     return {
       created,
+      restored,
       duplicates,
       failures,
       total: entries.length,
       calendarName: calendarName || 'lịch chính',
     };
+  }
+
+  /**
+   * Link mở sẵn form tạo sự kiện trong Google Calendar. Không cần OAuth hay Cloud project,
+   * dùng làm đường dự phòng luôn hoạt động.
+   */
+  function examTemplateUrl(exam) {
+    try {
+      const compact = (value) => value.replace(/[-:]/g, '');
+      const start = formatExamLocalDateTime(exam.examDate, exam.startTime, 0);
+      const end = formatExamLocalDateTime(exam.examDate, exam.startTime, exam.durationMinutes);
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: buildExamSummary(exam),
+        dates: `${compact(start)}/${compact(end)}`,
+        ctz: TIMEZONE,
+        details: buildExamDescription(exam),
+        location: [exam.campus, exam.room].filter(Boolean).join(' · '),
+      });
+      return `https://calendar.google.com/calendar/render?${params.toString()}`;
+    } catch (_) {
+      return '';
+    }
   }
 
   function escapeIcsText(s) {
@@ -675,6 +805,7 @@
     buildEvents,
     syncToGoogleCalendar,
     syncExamEvents,
+    examTemplateUrl,
     downloadIcs,
     downloadExamIcs,
   };
