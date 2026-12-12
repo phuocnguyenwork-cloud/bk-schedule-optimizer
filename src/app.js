@@ -1139,6 +1139,12 @@ let hidePracticeSessionsInMainTimetable = false;
 /** @type {string|null} Course code currently open in optimize group-switcher */
 let activePickerCourseCode = null;
 
+/** Nhóm lớp đã đăng ký trên MyBK, dùng để dựng lịch hiện tại độc lập với solver. */
+let currentScheduleGroups = [];
+let activeCurrentPickerCourseCode = null;
+let activeCurrentPracticeWeek = null;
+let hideCurrentPracticeSessionsInMainTimetable = false;
+
 function getActiveCriteriaMap() {
   const map = collectActiveCriteriaFromUI();
   return Object.keys(map).length > 0 ? map : (window._lastActiveCriteria || {});
@@ -1229,6 +1235,170 @@ function renderOptimizeResults(solverResult) {
   if (window.innerWidth < 1000) {
     $optimizeResult.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+}
+
+/** Dựng lịch hiện tại từ các nhóm mà MyBK đánh dấu registered. */
+function refreshCurrentScheduleGroups() {
+  currentScheduleGroups = allCourses.flatMap((course) => {
+    const modeled = window.BKOptimizerModel.modelCourse(course);
+    return modeled.classGroups.filter((group) => group.rawGroup && group.rawGroup.registered === true);
+  });
+  activeCurrentPickerCourseCode = null;
+  activeCurrentPracticeWeek = null;
+  renderCurrentSchedule();
+}
+
+function renderCurrentSchedule() {
+  const $section = document.getElementById('currentScheduleSection');
+  if (!$section) return;
+  if (currentScheduleGroups.length === 0) {
+    $section.hidden = true;
+    return;
+  }
+
+  $section.hidden = false;
+  renderCurrentScheduleDetail();
+}
+
+function renderCurrentScheduleDetail() {
+  const $title = document.getElementById('currentScheduleTitle');
+  const $subtitle = document.getElementById('currentScheduleSubtitle');
+  const $actions = document.getElementById('currentScheduleActions');
+  const $timetable = document.getElementById('currentTimetableWrap');
+  const $weeks = document.getElementById('currentPracticeWeekViewer');
+  const $selected = document.getElementById('currentSelectedGroups');
+  if (!$actions || !$timetable || !$selected) return;
+
+  const courseOrderMap = {};
+  currentScheduleGroups.forEach((group, index) => {
+    if (!(group.courseCode in courseOrderMap)) courseOrderMap[group.courseCode] = index;
+  });
+  const groupsList = currentScheduleGroups.map((group, index) => {
+    const color = getCourseColorVar(group.courseCode, courseOrderMap[group.courseCode] ?? index);
+    const isPicked = group.courseCode === activeCurrentPickerCourseCode;
+    return `
+      <div class="selected-group ${isPicked ? 'selected-group--active' : ''}"
+           onclick="openCurrentGroupPicker('${escapeHtml(group.courseCode)}')"
+           title="Nhấn để xem lựa chọn nhóm lớp khác cho ${escapeHtml(group.courseCode)}">
+        <span class="selected-group__code" style="color: ${color}">${escapeHtml(group.courseCode)}</span>
+        <span class="selected-group__name">${escapeHtml(group.courseName || group.courseCode)}</span>
+        <span class="selected-group__group">${escapeHtml(group.groupCode)}</span>
+      </div>
+    `;
+  }).join('');
+  const hasPracticeSessions = currentScheduleGroups.some((group) =>
+    (group.schedules || []).some((schedule) => isPracticeSession(group, schedule))
+  );
+  const isRegisteredSchedule = currentScheduleGroups.every((group) =>
+    group.rawGroup && group.rawGroup.registered === true
+  );
+  if ($title) $title.textContent = isRegisteredSchedule
+    ? 'Lịch học đang đăng ký'
+    : 'Lịch tham khảo theo nhóm đã chọn';
+  if ($subtitle) $subtitle.textContent = isRegisteredSchedule
+    ? 'Theo dữ liệu lấy từ MyBK'
+    : 'Đã đổi ít nhất một nhóm để xem thử; lựa chọn này chưa được đăng ký trên MyBK.';
+
+  $actions.innerHTML = hasPracticeSessions ? `
+    <button type="button" class="btn btn--secondary btn--small"
+            onclick="toggleCurrentMainPracticeSessions()"
+            title="Chỉ áp dụng cho lịch chính; lịch tuần có BT/TN vẫn hiển thị đầy đủ."
+            aria-pressed="${hideCurrentPracticeSessionsInMainTimetable}">
+      ${hideCurrentPracticeSessionsInMainTimetable ? 'Hiện' : 'Ẩn'} buổi BT/TN
+    </button>
+  ` : '';
+  $timetable.innerHTML = renderTimetableGrid(currentScheduleGroups, {
+    context: 'current',
+    hidePracticeSessions: hideCurrentPracticeSessionsInMainTimetable,
+  });
+  if ($weeks) $weeks.innerHTML = renderPracticeWeekViewer(currentScheduleGroups, 'current');
+  $selected.innerHTML = `
+    <div class="selected-groups__head">
+      <h4 class="selected-groups__title">Nhóm lớp đang đăng ký</h4>
+      <span class="selected-groups__hint">Nhấn vào môn trên lịch để xem nhóm khác</span>
+    </div>
+    <div class="selected-groups-list">${groupsList}</div>
+  `;
+  renderCurrentGroupPicker();
+}
+
+function openCurrentGroupPicker(courseCode) {
+  activeCurrentPickerCourseCode = activeCurrentPickerCourseCode === courseCode ? null : courseCode;
+  renderCurrentScheduleDetail();
+}
+
+function closeCurrentGroupPicker() {
+  activeCurrentPickerCourseCode = null;
+  renderCurrentScheduleDetail();
+}
+
+function renderCurrentGroupPicker() {
+  const $picker = document.getElementById('currentGroupPicker');
+  if (!$picker) return;
+  if (!activeCurrentPickerCourseCode) {
+    $picker.hidden = true;
+    $picker.innerHTML = '';
+    return;
+  }
+
+  const course = allCourses.find((item) => item.code === activeCurrentPickerCourseCode);
+  if (!course) {
+    $picker.hidden = true;
+    return;
+  }
+  const currentGroup = currentScheduleGroups.find((group) => group.courseCode === course.code);
+  const typeFilteredGroups = filterGroupsByType(course, getGlobalTypeFilters());
+  const candidates = window.BKOptimizerModel.modelCourse({ ...course, classGroups: typeFilteredGroups }).classGroups;
+  const itemsHtml = candidates.length === 0
+    ? '<div class="group-picker__empty">Không có nhóm lớp nào khớp bộ lọc loại nhóm lớp hiện tại.</div>'
+    : candidates.map((group) => {
+      const raw = group.rawGroup || {};
+      const capacity = raw.capacity ? `${raw.enrolled ?? 0}/${raw.capacity}` : '';
+      const schedule = formatGroupScheduleBrief(group);
+      if (currentGroup && group.groupCode === currentGroup.groupCode) {
+        return `
+          <div class="group-picker-item group-picker-item--current">
+            <div class="group-picker-item__top"><strong>${escapeHtml(group.groupCode)}</strong>
+              <span class="group-picker-item__badge group-picker-item__badge--current">Đang xem</span></div>
+            <div class="group-picker-item__meta">${escapeHtml(schedule)}${capacity ? ' · ' + escapeHtml(capacity) : ''}</div>
+          </div>
+        `;
+      }
+      return `
+        <button type="button" class="group-picker-item group-picker-item--valid"
+                onclick="selectCurrentScheduleGroup('${escapeHtml(course.code)}', '${escapeHtml(group.groupCode)}')">
+          <div class="group-picker-item__top"><strong>${escapeHtml(group.groupCode)}</strong>
+            <span class="group-picker-item__badge group-picker-item__badge--valid">Xem nhóm này</span></div>
+          <div class="group-picker-item__meta">${escapeHtml(schedule)}${capacity ? ' · ' + escapeHtml(capacity) : ''}</div>
+        </button>
+      `;
+    }).join('');
+
+  $picker.hidden = false;
+  $picker.innerHTML = `
+    <div class="group-picker-card">
+      <div class="group-picker-card__head">
+        <div><h4>Xem nhóm khác: ${escapeHtml(course.code)} — ${escapeHtml(course.name)}</h4>
+          <p class="group-picker-item__meta">Chọn nhóm để xem lịch của nhóm đó.</p></div>
+        <button type="button" class="link-btn" onclick="closeCurrentGroupPicker()" title="Đóng">Đóng</button>
+      </div>
+      <div class="group-picker-list">${itemsHtml}</div>
+    </div>
+  `;
+}
+
+function selectCurrentScheduleGroup(courseCode, groupCode) {
+  const course = allCourses.find((item) => item.code === courseCode);
+  if (!course) return;
+  const selected = window.BKOptimizerModel.modelCourse(course).classGroups
+    .find((group) => group.groupCode === groupCode);
+  if (!selected) return;
+  currentScheduleGroups = currentScheduleGroups.map((group) =>
+    group.courseCode === courseCode ? selected : group
+  );
+  activeCurrentPickerCourseCode = courseCode;
+  activeCurrentPracticeWeek = null;
+  renderCurrentScheduleDetail();
 }
 
 function selectResult(idx) {
@@ -1589,17 +1759,20 @@ function getPracticeWeekData(groups) {
     }));
 }
 
-function renderPracticeWeekViewer(groups) {
+function renderPracticeWeekViewer(groups, context = 'optimize') {
   const weeks = getPracticeWeekData(groups);
   if (weeks.length === 0) {
-    activePracticeWeek = null;
+    if (context === 'current') activeCurrentPracticeWeek = null;
+    else activePracticeWeek = null;
     return '';
   }
 
-  if (!weeks.some((item) => item.week === activePracticeWeek)) {
-    activePracticeWeek = weeks[0].week;
+  let selectedWeek = context === 'current' ? activeCurrentPracticeWeek : activePracticeWeek;
+  if (!weeks.some((item) => item.week === selectedWeek)) {
+    selectedWeek = weeks[0].week;
+    if (context === 'current') activeCurrentPracticeWeek = selectedWeek;
+    else activePracticeWeek = selectedWeek;
   }
-  const selectedWeek = activePracticeWeek;
   const selectedInfo = weeks.find((item) => item.week === selectedWeek);
 
   const weekButtons = weeks.map((item) => {
@@ -1607,7 +1780,7 @@ function renderPracticeWeekViewer(groups) {
     return `
       <button type="button"
               class="practice-week-tab ${isActive ? 'practice-week-tab--active' : ''}"
-              onclick="selectPracticeWeek(${item.week})"
+              onclick="${context === 'current' ? 'selectCurrentPracticeWeek' : 'selectPracticeWeek'}(${item.week})"
               aria-pressed="${isActive}">
         <span class="practice-week-tab__week">Tuần ${item.week}</span>
         <span class="practice-week-tab__courses">${item.courseCodes.map(escapeHtml).join(' · ')}</span>
@@ -1632,7 +1805,7 @@ function renderPracticeWeekViewer(groups) {
           <span class="practice-week-view__courses">Có buổi 5 tiết: ${selectedInfo.courseCodes.map(escapeHtml).join(' · ')}</span>
         </div>
         <div class="practice-week-view__table timetable-wrap">
-          ${renderTimetableGrid(groups, { week: selectedWeek })}
+          ${renderTimetableGrid(groups, { week: selectedWeek, context })}
         </div>
       </div>
     </section>
@@ -1646,9 +1819,21 @@ function selectPracticeWeek(week) {
   renderResultDetail(activeResultIndex);
 }
 
+function selectCurrentPracticeWeek(week) {
+  const weekNumber = Number(week);
+  if (!Number.isInteger(weekNumber) || weekNumber < 1) return;
+  activeCurrentPracticeWeek = weekNumber;
+  renderCurrentScheduleDetail();
+}
+
 function toggleMainPracticeSessions() {
   hidePracticeSessionsInMainTimetable = !hidePracticeSessionsInMainTimetable;
   renderResultDetail(activeResultIndex);
+}
+
+function toggleCurrentMainPracticeSessions() {
+  hideCurrentPracticeSessionsInMainTimetable = !hideCurrentPracticeSessionsInMainTimetable;
+  renderCurrentScheduleDetail();
 }
 
 /**
@@ -1658,6 +1843,9 @@ function toggleMainPracticeSessions() {
  */
 function renderTimetableGrid(groups, options = {}) {
   const selectedWeek = Number.isInteger(options.week) ? options.week : null;
+  const isCurrentSchedule = options.context === 'current';
+  const pickerCourseCode = isCurrentSchedule ? activeCurrentPickerCourseCode : activePickerCourseCode;
+  const pickerHandler = isCurrentSchedule ? 'openCurrentGroupPicker' : 'openOptimizeGroupPicker';
   let maxPeriod = 12;
   const blocks = {};   // key: "day_startPeriod" -> block object with span
   const occupied = {}; // key: "day_period" -> true
@@ -1756,7 +1944,7 @@ function renderTimetableGrid(groups, options = {}) {
 
       const block = blocks[key];
       if (block) {
-        const isPicked = block.courseCode === activePickerCourseCode;
+        const isPicked = block.courseCode === pickerCourseCode;
         const courseName = block.courseName || block.courseCode;
         const courseTitle = `${block.courseCode} · ${courseName} · ${block.groupCode}`;
         const roomStr = block.room ? escapeHtml(block.room) : '';
@@ -1765,7 +1953,7 @@ function renderTimetableGrid(groups, options = {}) {
 
         html += `<td class="timetable__cell timetable__cell--block" rowspan="${block.span}">
           <div class="timetable-block ${isPicked ? 'timetable-block--selected' : ''}"
-               onclick="openOptimizeGroupPicker('${escapeHtml(block.courseCode)}')"
+               onclick="${pickerHandler}('${escapeHtml(block.courseCode)}')"
                title="${escapeHtml(courseTitle)} · Nhấn để đổi nhóm lớp"
                style="--c-color: ${block.colorVar}">
             <div class="timetable-block__heading">
@@ -1801,6 +1989,8 @@ function clearAllCourses() {
 
   StateManager.clear();
   allCourses.length = 0;
+  currentScheduleGroups = [];
+  renderCurrentSchedule();
   activeCourseIndex = null;
   window._solverResults = null;
 
@@ -1820,6 +2010,7 @@ function clearAllCourses() {
   if (!saved || !Array.isArray(saved.courses) || saved.courses.length === 0) {
     renderCoursesList();
     updateHeaderStats();
+    renderCurrentSchedule();
     renderOptimizeEmptyState();
     return;
   }
@@ -1829,6 +2020,7 @@ function clearAllCourses() {
   courses.forEach(c => allCourses.push(c));
   renderCoursesList();
   updateHeaderStats();
+  refreshCurrentScheduleGroups();
 
   // Khôi phục tiêu chí đã chọn
   if (criteria) {
@@ -1911,6 +2103,7 @@ function upsertCourses(newCourses) {
 
   renderCoursesList();
   updateHeaderStats();
+  refreshCurrentScheduleGroups();
   if (activeCourseIndex !== null && allCourses[activeCourseIndex]) {
     renderCourseDetail(activeCourseIndex, { scroll: false });
   }
@@ -2129,7 +2322,12 @@ window.updateMonitoredClassCounts = updateMonitoredClassCounts;
 window.openOptimizeGroupPicker = openOptimizeGroupPicker;
 window.closeOptimizeGroupPicker = closeOptimizeGroupPicker;
 window.applyGroupSwapInResult = applyGroupSwapInResult;
+window.openCurrentGroupPicker = openCurrentGroupPicker;
+window.closeCurrentGroupPicker = closeCurrentGroupPicker;
+window.selectCurrentScheduleGroup = selectCurrentScheduleGroup;
 window.resetModifiedResult = resetModifiedResult;
 window.openGoogleCalendarModal = openGoogleCalendarModal;
 window.closeGoogleCalendarModal = closeGoogleCalendarModal;
 window.toggleMainPracticeSessions = toggleMainPracticeSessions;
+window.toggleCurrentMainPracticeSessions = toggleCurrentMainPracticeSessions;
+window.selectCurrentPracticeWeek = selectCurrentPracticeWeek;
